@@ -1,0 +1,264 @@
+import SpriteKit
+
+/// A fully assembled, animatable dog built from DogPainter textures.
+/// Parts are layered and pivoted so legs swing, the tail wags, ears
+/// flick, and the head bobs. The whole rig faces right by default and
+/// is mirrored via `face(_:)`.
+final class DogNode: SKNode {
+    let breed: Breed
+
+    private let body = SKSpriteNode()
+    private let neck = SKSpriteNode()
+    private let head = SKNode()
+    private let headSprite = SKSpriteNode()
+    private let nearEar = SKSpriteNode()
+    private let farEar = SKSpriteNode()
+    private let tail = SKSpriteNode()
+    private var legs: [SKSpriteNode] = []
+    private let outfitLayer = SKNode()
+    private let nameLabel = SKLabelNode(fontNamed: "Arial Rounded MT Bold")
+    private let bubble = SKShapeNode(circleOfRadius: 1)
+
+    private let painter: DogPainter
+    private var facingRight = true
+    private var walking = false
+
+    init(breed: Breed) {
+        self.breed = breed
+        self.painter = DogPainter(breed: breed)
+        super.init()
+        assemble()
+        idle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Approximate standing height in points, for ground placement.
+    var standHeight: CGFloat { painter.legLen + painter.bodyHt * 0.5 + painter.headR }
+
+    // MARK: - Assembly
+
+    private func assemble() {
+        let legY = painter.legLen
+        let bodyCenterY = legY + painter.bodyHt * 0.45
+        let bodyTex = painter.bodyTexture()
+        body.texture = bodyTex
+        body.size = painter.bodySize
+        body.position = CGPoint(x: 0, y: bodyCenterY)
+        body.zPosition = 5
+
+        // Legs: far pair behind the body, near pair in front, spaced along
+        // the torso. Pivot at the hip (top) so they swing like pendulums.
+        let frontTex = painter.legTexture(rear: false)
+        let rearTex = painter.legTexture(rear: true)
+        let legSize = painter.legSize
+        let halfLen = painter.bodyLen * 0.5
+        let positions: [(x: CGFloat, rear: Bool, z: CGFloat)] = [
+            (halfLen * 0.62, false, 2),   // far front
+            (-halfLen * 0.6, true, 2),    // far rear
+            (halfLen * 0.62, false, 8),   // near front
+            (-halfLen * 0.6, true, 8),    // near rear
+        ]
+        for (i, spec) in positions.enumerated() {
+            let leg = SKSpriteNode(texture: spec.rear ? rearTex : frontTex)
+            leg.size = legSize
+            leg.anchorPoint = CGPoint(x: 0.5, y: 1)      // pivot at hip
+            leg.position = CGPoint(x: spec.x, y: legY + painter.bodyHt * 0.12)
+            leg.zPosition = spec.z
+            // Far legs are dimmed slightly for depth.
+            leg.color = .black
+            leg.colorBlendFactor = spec.z < 5 ? 0.18 : 0
+            addChild(leg)
+            legs.append(leg)
+            _ = i
+        }
+
+        // Neck wedge bridging shoulder → head so the head never floats.
+        let neckBottom = CGPoint(x: halfLen * 0.66, y: bodyCenterY + painter.bodyHt * 0.34)
+        let neckTopY = bodyCenterY + painter.bodyHt * 0.34 + painter.neckLen + painter.headR * 0.5
+        neck.texture = painter.neckTexture(height: neckTopY - neckBottom.y)
+        neck.size = painter.neckSize(height: neckTopY - neckBottom.y)
+        neck.anchorPoint = CGPoint(x: 0.5, y: 0)
+        neck.position = neckBottom
+        neck.zPosition = 6
+        addChild(neck)
+
+        addChild(body)
+
+        // Tail pinned at the rump. Curled tails attach lower and inward so
+        // they wrap over the back instead of floating above it.
+        tail.texture = painter.tailTexture()
+        tail.size = painter.tailSizePts
+        let curled = breed.body.tailType == .curl
+        tail.anchorPoint = curled ? CGPoint(x: 0.5, y: 0.0) : CGPoint(x: 0.85, y: 0.1)
+        tail.position = CGPoint(
+            x: -halfLen + (curled ? 10 : -4),
+            y: bodyCenterY + painter.bodyHt * (curled ? 0.22 : 0.1))
+        tail.zPosition = curled ? 7 : 3
+        addChild(tail)
+
+        // Head group at the withers.
+        let headTex = painter.headTexture()
+        headSprite.texture = headTex
+        headSprite.size = painter.headSize
+        headSprite.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+
+        let earTex = painter.earTexture()
+        for ear in [farEar, nearEar] {
+            ear.texture = earTex
+            ear.size = painter.earSizePts
+            ear.anchorPoint = CGPoint(x: 0.5, y: 0.1)    // pivot at base
+        }
+        let skullTopX = painter.headSize.width * 0.16
+        farEar.position = CGPoint(x: skullTopX - 6, y: painter.headSize.height * 0.34)
+        farEar.zRerotate(-0.12)
+        farEar.zPosition = -1
+        farEar.color = .black; farEar.colorBlendFactor = 0.15
+        nearEar.position = CGPoint(x: skullTopX + 10, y: painter.headSize.height * 0.32)
+        nearEar.zRerotate(0.08)
+        nearEar.zPosition = 1
+
+        head.addChild(farEar)
+        head.addChild(headSprite)
+        head.addChild(nearEar)
+        // Sit the head atop the neck, pulled back so its jaw overlaps the
+        // neck/shoulder rather than hovering ahead of the body.
+        head.position = CGPoint(
+            x: halfLen * 0.66 + painter.headSize.width * 0.12,
+            y: neckTopY)
+        head.zPosition = 10
+        addChild(head)
+
+        outfitLayer.zPosition = 12
+        addChild(outfitLayer)
+
+        // Floating name tag.
+        nameLabel.fontSize = 20
+        nameLabel.fontColor = SKColor(red: 0.27, green: 0.2, blue: 0.12, alpha: 1)
+        nameLabel.verticalAlignmentMode = .bottom
+        nameLabel.position = CGPoint(x: 0, y: head.position.y + painter.headR + 18)
+        nameLabel.zPosition = 30
+        addChild(nameLabel)
+
+        // Bubble helmet (undersea), hidden by default.
+        bubble.path = CGPath(ellipseIn: CGRect(
+            x: -painter.headR - 14, y: -painter.headR - 14,
+            width: (painter.headR + 14) * 2, height: (painter.headR + 14) * 2), transform: nil)
+        bubble.strokeColor = SKColor(white: 0.85, alpha: 0.7)
+        bubble.lineWidth = 2.5
+        bubble.fillColor = SKColor(red: 0.7, green: 0.9, blue: 1, alpha: 0.16)
+        bubble.position = head.position
+        bubble.zPosition = 20
+        bubble.isHidden = true
+        addChild(bubble)
+    }
+
+    // MARK: - Configuration
+
+    func setName(_ name: String) { nameLabel.text = name }
+    func hideName() { nameLabel.isHidden = true }
+
+    func setOutfit(_ outfit: Outfit?) {
+        outfitLayer.removeAllChildren()
+        guard let outfit else { return }
+        for node in OutfitPainter(painter: painter).nodes(for: outfit, head: head.position) {
+            outfitLayer.addChild(node)
+        }
+    }
+
+    func setBubbleHelmet(_ on: Bool) { bubble.isHidden = !on }
+
+    func face(right: Bool) {
+        guard right != facingRight else { return }
+        facingRight = right
+        xScale = right ? abs(xScale) : -abs(xScale)
+    }
+
+    // MARK: - Animations
+
+    func idle() {
+        walking = false
+        legs.forEach { $0.removeAction(forKey: "gait"); $0.zRotation = 0 }
+        // Gentle breathing + tail sway + ear twitch loop.
+        body.removeAllActions()
+        let breathe = SKAction.sequence([
+            .scaleY(to: 1.015, duration: 0.9), .scaleY(to: 1.0, duration: 0.9)])
+        body.run(.repeatForever(breathe), withKey: "idle")
+        wagTail(times: 0)  // slow idle sway
+        let twitch = SKAction.sequence([
+            .wait(forDuration: 2.2),
+            .rotate(toAngle: 0.18, duration: 0.12), .rotate(toAngle: 0.08, duration: 0.12)])
+        nearEar.run(.repeatForever(twitch), withKey: "twitch")
+        bobHead(speed: 1)
+    }
+
+    func walk() {
+        guard !walking else { return }
+        walking = true
+        nearEar.removeAction(forKey: "twitch")
+        body.removeAction(forKey: "idle")
+        bobHead(speed: 1.8)
+        let period = 0.42
+        for (i, leg) in legs.enumerated() {
+            leg.removeAction(forKey: "gait")
+            // Diagonal pairs move together; offset phase by index.
+            let forward = (i % 2 == 0)
+            let swing = SKAction.sequence([
+                .rotate(toAngle: forward ? 0.5 : -0.5, duration: period / 2),
+                .rotate(toAngle: forward ? -0.5 : 0.5, duration: period / 2),
+            ])
+            swing.timingMode = .easeInEaseOut
+            leg.run(.repeatForever(swing), withKey: "gait")
+        }
+        // Slight body bounce.
+        let bounce = SKAction.sequence([
+            .moveBy(x: 0, y: 4, duration: period / 2),
+            .moveBy(x: 0, y: -4, duration: period / 2)])
+        bounce.timingMode = .easeInEaseOut
+        body.run(.repeatForever(bounce), withKey: "bounce")
+        wagTail(times: 3)
+    }
+
+    func stopWalking() {
+        walking = false
+        body.removeAction(forKey: "bounce")
+        body.run(.moveTo(y: body.position.y, duration: 0.1))
+        idle()
+    }
+
+    func wagTail(times: Int) {
+        tail.removeAction(forKey: "wag")
+        let amp: CGFloat = times > 0 ? 0.5 : 0.18
+        let dur = times > 0 ? 0.18 : 0.8
+        let wag = SKAction.sequence([
+            .rotate(toAngle: amp, duration: dur), .rotate(toAngle: -amp * 0.6, duration: dur)])
+        wag.timingMode = .easeInEaseOut
+        tail.run(.repeatForever(wag), withKey: "wag")
+    }
+
+    /// A burst of happy fast wags then back to ambient.
+    func celebrate() {
+        wagTail(times: 5)
+        let pop = SKAction.sequence([
+            .scale(to: 1.12, duration: 0.12), .scale(to: 1.0, duration: 0.16)])
+        head.run(pop)
+        run(.sequence([.wait(forDuration: 1.4), .run { [weak self] in
+            self?.wagTail(times: self?.walking == true ? 3 : 0)
+        }]))
+    }
+
+    private func bobHead(speed: Double) {
+        head.removeAction(forKey: "bob")
+        let bob = SKAction.sequence([
+            .rotate(toAngle: 0.04, duration: 0.5 / speed),
+            .rotate(toAngle: -0.02, duration: 0.5 / speed)])
+        bob.timingMode = .easeInEaseOut
+        head.run(.repeatForever(bob), withKey: "bob")
+    }
+}
+
+private extension SKSpriteNode {
+    /// Sets initial resting rotation (named to avoid clashing with zRotation).
+    func zRerotate(_ angle: CGFloat) { zRotation = angle }
+}
