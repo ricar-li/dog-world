@@ -246,7 +246,7 @@ final class SceneryBuilder {
             seed = seed &* 6364136223846793005 &+ 1; let fx = CGFloat(seed % 1000) / 1000
             seed = seed &* 6364136223846793005 &+ 1; let fy = CGFloat(seed % 1000) / 1000
             let f = SKNode()
-            let petalColor = colors[Int(seed) % colors.count]
+            let petalColor = colors[Int(seed % UInt64(colors.count))]
             for a in stride(from: 0.0, to: .pi * 2, by: .pi / 2.5) {
                 let petal = SKShapeNode(circleOfRadius: 4)
                 petal.fillColor = petalColor; petal.strokeColor = .clear

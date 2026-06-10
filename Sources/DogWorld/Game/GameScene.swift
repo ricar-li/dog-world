@@ -58,6 +58,10 @@ final class GameScene: SKScene {
         addChild(worldLayer)
 
         scenery.build(location: state.location, night: state.isNight)
+        // Scenery is authored in bottom-left design space (0…1200 × 0…750);
+        // shift it to match the scene's centered anchor, same as toWorld().
+        scenery.node.position = CGPoint(x: -Self.designSize.width / 2,
+                                        y: -Self.designSize.height / 2)
         worldLayer.addChild(scenery.node)
 
         spawnPlayerDog()
@@ -97,6 +101,7 @@ final class GameScene: SKScene {
             pup.run(.sequence([.scale(to: 0.5 * breed.scale, duration: 0.6)]))
             emitHearts(at: pup.position)
             pup.celebrate()
+            SoundFactory.shared.play(.happy)
         }
     }
 
@@ -163,10 +168,25 @@ final class GameScene: SKScene {
 
     var worldGroundY: CGFloat { toWorld(CGPoint(x: 0, y: groundY)).y }
 
+    /// Maps a SwiftUI tap (top-left origin, view points) to design space
+    /// (bottom-left origin, 0…1200 × 0…750), accounting for .aspectFill.
+    func designPoint(fromViewPoint v: CGPoint, viewSize: CGSize) -> CGPoint {
+        let design = Self.designSize
+        guard viewSize.width > 0, viewSize.height > 0 else { return CGPoint(x: design.width / 2, y: design.height / 2) }
+        let scale = max(viewSize.width / design.width, viewSize.height / design.height)
+        let renderedW = design.width * scale, renderedH = design.height * scale
+        let offsetX = (viewSize.width - renderedW) / 2
+        let offsetY = (viewSize.height - renderedH) / 2
+        let dx = (v.x - offsetX) / scale
+        let dyTop = (v.y - offsetY) / scale
+        return CGPoint(x: dx, y: design.height - dyTop)   // flip Y
+    }
+
     private func moveDog(_ dog: DogNode, to point: CGPoint) {
         dog.removeAction(forKey: "move")
         dog.face(right: point.x >= dog.position.x)
         dog.walk()
+        SoundFactory.shared.play(.bark)
         let dist = hypot(point.x - dog.position.x, point.y - dog.position.y)
         let speed: CGFloat = 240
         let move = SKAction.move(to: point, duration: TimeInterval(dist / speed))

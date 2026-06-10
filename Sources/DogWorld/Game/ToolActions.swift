@@ -55,7 +55,8 @@ final class ToolActions {
 
             var chops = SKAction.sequence([
                 .rotate(toAngle: -0.9, duration: 0.18),
-                .run { tree.run(.sequence([.rotate(toAngle: 0.06, duration: 0.05),
+                .run { SoundFactory.shared.play(.thunk)
+                       tree.run(.sequence([.rotate(toAngle: 0.06, duration: 0.05),
                                            .rotate(toAngle: -0.06, duration: 0.05),
                                            .rotate(toAngle: 0, duration: 0.05)]))
                        self.dropLeaves(from: tree) },
@@ -110,6 +111,7 @@ final class ToolActions {
         // Dog fetches the log proudly.
         runTo(dog, x: x) {
             dog.celebrate()
+            SoundFactory.shared.play(.bark)
             log.run(.sequence([.move(to: CGPoint(x: dog.position.x, y: dog.position.y + 30), duration: 0.3),
                                .wait(forDuration: 1), .fadeOut(withDuration: 0.4), .removeFromParent()]))
         }
@@ -132,13 +134,15 @@ final class ToolActions {
             self.worldLayer.addChild(pick)
             var swing = SKAction.sequence([
                 .rotate(toAngle: -0.8, duration: 0.16),
-                .run { rock.run(.sequence([.moveBy(x: 4, y: 0, duration: 0.04),
+                .run { SoundFactory.shared.play(.thunk)
+                       rock.run(.sequence([.moveBy(x: 4, y: 0, duration: 0.04),
                                            .moveBy(x: -4, y: 0, duration: 0.04)])) },
                 .rotate(toAngle: 0, duration: 0.16), .wait(forDuration: 0.08)])
             swing = SKAction.repeat(swing, count: 3)
             pick.run(.sequence([swing, .run {
                 pick.removeFromParent()
                 let count = Int.random(in: 2...4)
+                SoundFactory.shared.play(.ding)
                 self.burstGems(count, at: rock.position)
                 rock.run(.sequence([.fadeOut(withDuration: 0.4), .removeFromParent()]))
                 dog.celebrate()
@@ -179,6 +183,7 @@ final class ToolActions {
             dog.run(.sequence([
                 .moveBy(x: 30, y: 0, duration: 0.15),
                 .run {
+                    SoundFactory.shared.play(.pop)
                     slime.run(.sequence([.scaleX(to: 1.3, y: 0.7, duration: 0.08),
                                          .scale(to: 1, duration: 0.08)]))
                     self.poofStars(at: slime.position)
@@ -255,6 +260,7 @@ final class ToolActions {
                     let flower = SKLabelNode(text: "🌸"); flower.fontSize = 10
                     flower.position = CGPoint(x: spotX, y: self.groundY + 4); flower.zPosition = 55
                     self.worldLayer.addChild(flower)
+                    SoundFactory.shared.play(.sparkle)
                     flower.run(.scale(to: 2.4, duration: 0.5))
                     hydrant.run(.sequence([.wait(forDuration: 1), .fadeOut(withDuration: 0.4), .removeFromParent()]))
                     dog.celebrate()
@@ -278,6 +284,7 @@ final class ToolActions {
         let path = CGMutablePath()
         path.move(to: frisbee.position)
         path.addQuadCurve(to: landing, control: peak)
+        SoundFactory.shared.play(.whoosh)
         let fly = SKAction.follow(path, asOffset: false, orientToPath: false, duration: 0.7)
         frisbee.run(.group([fly, .repeatForever(.rotate(byAngle: .pi * 2, duration: 0.25))])) {
             // Dog sprints to fetch.
@@ -296,6 +303,7 @@ final class ToolActions {
                         .move(to: home, duration: TimeInterval(abs(home.x - dog.position.x) / 260)),
                         .run {
                             dog.stopWalking(); dog.celebrate()
+                            SoundFactory.shared.play(.bark)
                             frisbee.run(.sequence([.fadeOut(withDuration: 0.4), .removeFromParent()]))
                         }]))
                     // Frisbee follows in the dog's mouth.
