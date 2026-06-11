@@ -272,44 +272,54 @@ final class ToolActions {
 
     func throwFrisbee(dog: DogNode, to target: CGPoint, groundY: CGFloat) {
         let frisbee = SKShapeNode(ellipseOf: CGSize(width: 30, height: 12))
-        frisbee.fillColor = SKColor(red: 0.95, green: 0.4, blue: 0.5, alpha: 1); frisbee.strokeColor = .white
+        frisbee.fillColor = SKColor(red: 0.95, green: 0.4, blue: 0.5, alpha: 1)
+        frisbee.strokeColor = .white
         frisbee.lineWidth = 2
-        frisbee.position = CGPoint(x: dog.position.x, y: dog.position.y + 40); frisbee.zPosition = 60
+        frisbee.position = CGPoint(x: dog.position.x, y: dog.position.y + 40)
+        frisbee.zPosition = 60
         worldLayer.addChild(frisbee)
+        // Safety net: a frisbee never lingers even if the dog is interrupted.
+        frisbee.run(.sequence([
+            .wait(forDuration: 12), .fadeOut(withDuration: 0.3), .removeFromParent()]))
 
+        let throwOrigin = dog.position.x
         let landing = CGPoint(x: target.x, y: groundY + 14)
         dog.face(right: landing.x >= dog.position.x)
-        // Arc the frisbee up then down to the landing point.
-        let peak = CGPoint(x: (dog.position.x + landing.x) / 2, y: max(dog.position.y, landing.y) + 130)
-        let path = CGMutablePath()
-        path.move(to: frisbee.position)
-        path.addQuadCurve(to: landing, control: peak)
         SoundFactory.shared.play(.whoosh)
-        let fly = SKAction.follow(path, asOffset: false, orientToPath: false, duration: 0.7)
+
+        let peak = CGPoint(x: (dog.position.x + landing.x) / 2,
+                           y: max(dog.position.y, landing.y) + 130)
+        let arc = CGMutablePath()
+        arc.move(to: frisbee.position)
+        arc.addQuadCurve(to: landing, control: peak)
+        let fly = SKAction.follow(arc, asOffset: false, orientToPath: false, duration: 0.7)
         frisbee.run(.group([fly, .repeatForever(.rotate(byAngle: .pi * 2, duration: 0.25))])) {
-            // Dog sprints to fetch.
+            // Sprint to the frisbee, pick it up in the mouth, trot back.
             dog.face(right: landing.x >= dog.position.x)
             dog.walk()
             let dist = abs(landing.x - dog.position.x)
             dog.run(.sequence([
-                .move(to: CGPoint(x: landing.x - 30, y: groundY), duration: TimeInterval(dist / 320)),
+                .move(to: CGPoint(x: landing.x - 26, y: groundY), duration: TimeInterval(max(dist, 1) / 320)),
                 .run {
+                    // Into the mouth: ride along as a child of the dog.
                     frisbee.removeAllActions()
-                    frisbee.run(.move(to: CGPoint(x: dog.position.x, y: dog.position.y + 36), duration: 0.2))
-                    // Trot back to the middle, proud.
-                    let home = CGPoint(x: 0, y: groundY)
-                    dog.face(right: home.x >= dog.position.x)
-                    dog.run(.sequence([
-                        .move(to: home, duration: TimeInterval(abs(home.x - dog.position.x) / 260)),
-                        .run {
-                            dog.stopWalking(); dog.celebrate()
-                            SoundFactory.shared.play(.bark)
-                            frisbee.run(.sequence([.fadeOut(withDuration: 0.4), .removeFromParent()]))
-                        }]))
-                    // Frisbee follows in the dog's mouth.
-                    frisbee.run(.move(to: CGPoint(x: 0, y: groundY + 36), duration:
-                        TimeInterval(abs(0 - dog.position.x) / 260)))
-                }]))
+                    frisbee.removeFromParent()
+                    frisbee.position = CGPoint(x: 52, y: 42)
+                    frisbee.zRotation = 0.35
+                    dog.addChild(frisbee)
+                    SoundFactory.shared.play(.pop)
+                },
+                .run { dog.face(right: throwOrigin >= dog.position.x) },
+                .move(to: CGPoint(x: throwOrigin, y: groundY),
+                      duration: TimeInterval(abs(throwOrigin - landing.x) / 260)),
+                .run {
+                    dog.stopWalking()
+                    dog.celebrate()
+                    SoundFactory.shared.play(.bark)
+                    frisbee.run(.sequence([
+                        .wait(forDuration: 0.6), .fadeOut(withDuration: 0.5), .removeFromParent()]))
+                }]), withKey: "move")
         }
     }
+
 }

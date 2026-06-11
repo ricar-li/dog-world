@@ -19,13 +19,15 @@ protocol GameSceneDelegate: AnyObject {
 @MainActor
 final class GameScene: SKScene {
     static let designSize = CGSize(width: 1200, height: 750)
+    /// The world is 4 screens wide; a camera follows the player dog.
+    static let worldSize = CGSize(width: designSize.width * 4, height: designSize.height)
 
     weak var gameDelegate: GameSceneDelegate?
     private let state: GameState
 
-    private lazy var scenery = SceneryBuilder(size: Self.designSize)
+    private lazy var scenery = SceneryBuilder(size: Self.worldSize)
     private var playerDog: DogNode?
-    private var puppy: DogNode?
+    private var puppies: [DogNode] = []
     private let ambient = AmbientDogController()
     private var tools: ToolActions?
 
@@ -34,6 +36,7 @@ final class GameScene: SKScene {
     private var playClock: TimeInterval = 0
 
     private let worldLayer = SKNode()
+    private let cam = SKCameraNode()
 
     init(state: GameState) {
         self.state = state
@@ -56,11 +59,14 @@ final class GameScene: SKScene {
     override func didMove(to view: SKView) {
         worldLayer.position = .zero
         addChild(worldLayer)
+        addChild(cam)
+        camera = cam
+        cam.position = .zero
 
         scenery.build(location: state.location, night: state.isNight)
         // Scenery is authored in bottom-left design space (0…1200 × 0…750);
         // shift it to match the scene's centered anchor, same as toWorld().
-        scenery.node.position = CGPoint(x: -Self.designSize.width / 2,
+        scenery.node.position = CGPoint(x: -Self.worldSize.width / 2,
                                         y: -Self.designSize.height / 2)
         worldLayer.addChild(scenery.node)
 
@@ -68,7 +74,7 @@ final class GameScene: SKScene {
         ambient.populate(in: worldLayer, scene: self, excluding: state.breed?.id)
         tools = ToolActions(scene: self, worldLayer: worldLayer)
 
-        if state.puppyBorn { spawnPuppy(animated: false) }
+        if state.puppyBorn { spawnLitter(animated: false) }
     }
 
     // MARK: - Dogs
@@ -80,38 +86,43 @@ final class GameScene: SKScene {
         dog.setOutfit(state.outfit)
         dog.setScale(1.0 * breed.scale)
         dog.setBubbleHelmet(state.location.isUnderwater)
-        dog.position = toWorld(CGPoint(x: Self.designSize.width * 0.5, y: groundY))
+        dog.position = CGPoint(x: 0, y: worldGroundY)
         dog.zPosition = 50
         worldLayer.addChild(dog)
         playerDog = dog
     }
 
-    private func spawnPuppy(animated: Bool) {
-        guard let breed = state.breed, puppy == nil else { return }
-        let pup = DogNode(breed: breed)
-        pup.hideName()
-        pup.setScale(0.5 * breed.scale)
-        pup.setBubbleHelmet(state.location.isUnderwater)
-        pup.position = toWorld(CGPoint(x: Self.designSize.width * 0.5 - 80, y: groundY))
-        pup.zPosition = 49
-        worldLayer.addChild(pup)
-        puppy = pup
-        if animated {
-            pup.setScale(0.01)
-            pup.run(.sequence([.scale(to: 0.5 * breed.scale, duration: 0.6)]))
-            emitHearts(at: pup.position)
-            pup.celebrate()
-            SoundFactory.shared.play(.happy)
+    /// Mom has a whole litter: three puppies that trail her in a line.
+    private func spawnLitter(animated: Bool) {
+        guard let breed = state.breed, puppies.isEmpty else { return }
+        for j in 0..<3 {
+            let pup = DogNode(breed: breed)
+            pup.hideName()
+            pup.setScale(0.42 * breed.scale)
+            pup.setBubbleHelmet(state.location.isUnderwater)
+            pup.position = CGPoint(x: -70 - CGFloat(j) * 55, y: worldGroundY - CGFloat(j % 2) * 14)
+            pup.zPosition = 49 - CGFloat(j)
+            worldLayer.addChild(pup)
+            puppies.append(pup)
+            if animated {
+                pup.setScale(0.01)
+                pup.run(.sequence([
+                    .wait(forDuration: Double(j) * 0.35),
+                    .scale(to: 0.42 * breed.scale, duration: 0.6),
+                    .run { pup.celebrate() }]))
+                emitHearts(at: pup.position)
+            }
         }
+        if animated { SoundFactory.shared.play(.happy) }
     }
 
     func reloadDog() {
         playerDog?.removeFromParent()
         playerDog = nil
-        puppy?.removeFromParent()
-        puppy = nil
+        puppies.forEach { $0.removeFromParent() }
+        puppies = []
         spawnPlayerDog()
-        if state.puppyBorn { spawnPuppy(animated: false) }
+        if state.puppyBorn { spawnLitter(animated: false) }
         ambient.repopulate(excluding: state.breed?.id)
     }
 
@@ -122,8 +133,8 @@ final class GameScene: SKScene {
         state.save()
         scenery.build(location: location, night: state.isNight)
         playerDog?.setBubbleHelmet(location.isUnderwater)
-        puppy?.setBubbleHelmet(location.isUnderwater)
-        ambient.relocate(groundY: groundY, width: Self.designSize.width)
+        puppies.forEach { $0.setBubbleHelmet(location.isUnderwater) }
+        ambient.relocate(groundY: worldGroundY, width: Self.worldSize.width)
     }
 
     func setNight(_ night: Bool) {
@@ -143,7 +154,8 @@ final class GameScene: SKScene {
     /// A tap/click at a design-space point.
     func handleTap(atDesign point: CGPoint) {
         guard let dog = playerDog else { return }
-        let target = toWorld(point)
+        var target = toWorld(point)
+        target.x += cam.position.x
 
         if let tool = selectedTool, tool.isAvailable(in: state.location) {
             if tool == .frisbee {
@@ -161,9 +173,10 @@ final class GameScene: SKScene {
             return
         }
 
-        // Plain move: walk the dog to the tapped spot, staying on the ground.
-        let clampedY = min(max(target.y, worldGroundY - 30), worldGroundY + 120)
-        moveDog(dog, to: CGPoint(x: target.x, y: clampedY))
+        // Plain move: keep the dog on the grass, never up in the sky.
+        let clampedY = min(max(target.y, worldGroundY - 150), worldGroundY)
+        let maxX = Self.worldSize.width / 2 - 80
+        moveDog(dog, to: CGPoint(x: min(max(target.x, -maxX), maxX), y: clampedY))
     }
 
     var worldGroundY: CGFloat { toWorld(CGPoint(x: 0, y: groundY)).y }
@@ -223,21 +236,33 @@ final class GameScene: SKScene {
             playClock = 0
             if state.puppyReady {
                 state.markPuppyBorn()
-                spawnPuppy(animated: true)
+                spawnLitter(animated: true)
                 gameDelegate?.puppyWasBorn()
             }
         }
-        // Puppy trails the player.
-        if let pup = puppy, let dog = playerDog {
-            let follow = CGPoint(x: dog.position.x - 70 * (dog.xScale >= 0 ? 1 : -1), y: dog.position.y)
-            let d = hypot(follow.x - pup.position.x, follow.y - pup.position.y)
-            if d > 90 {
-                pup.face(right: follow.x >= pup.position.x)
-                pup.walk()
-                pup.run(.move(to: follow, duration: 0.5)) { pup.stopWalking() }
+        // The litter trails mom in a little line.
+        if let dog = playerDog {
+            var leader: DogNode = dog
+            for pup in puppies {
+                let dir: CGFloat = leader.xScale >= 0 ? 1 : -1
+                let follow = CGPoint(x: leader.position.x - 62 * dir, y: leader.position.y)
+                let d = hypot(follow.x - pup.position.x, follow.y - pup.position.y)
+                if d > 80 {
+                    pup.face(right: follow.x >= pup.position.x)
+                    pup.walk()
+                    pup.run(.move(to: follow, duration: 0.5)) { pup.stopWalking() }
+                }
+                leader = pup
             }
         }
         ambient.update(currentTime)
+
+        // Camera trails the player, clamped to the world edges.
+        if let dog = playerDog {
+            let limit = (Self.worldSize.width - Self.designSize.width) / 2
+            let targetX = min(max(dog.position.x, -limit), limit)
+            cam.position.x += (targetX - cam.position.x) * 0.08
+        }
     }
 
     // MARK: - Platform input
@@ -261,7 +286,7 @@ final class GameScene: SKScene {
         }
         moveDog(dog, to: CGPoint(
             x: target.x,
-            y: min(max(target.y, worldGroundY - 30), worldGroundY + 120)))
+            y: min(max(target.y, worldGroundY - 150), worldGroundY)))
     }
     #else
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

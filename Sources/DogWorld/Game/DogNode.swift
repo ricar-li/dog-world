@@ -110,13 +110,16 @@ final class DogNode: SKNode {
             ear.size = painter.earSizePts
             ear.anchorPoint = CGPoint(x: 0.5, y: 0.1)    // pivot at base
         }
-        let skullTopX = painter.headSize.width * 0.16
-        farEar.position = CGPoint(x: skullTopX - 6, y: painter.headSize.height * 0.34)
-        farEar.zRerotate(-0.12)
+        // Ear bases sit on the skull dome (the dome is centered left-of-middle
+        // in the head texture because the muzzle extends right).
+        let domeX = (painter.headR + 6) - painter.headSize.width * 0.5
+        let domeY = painter.headR * 0.78
+        farEar.position = CGPoint(x: domeX - painter.headR * 0.3, y: domeY)
+        farEar.zRerotate(-0.18)
         farEar.zPosition = -1
         farEar.color = .black; farEar.colorBlendFactor = 0.15
-        nearEar.position = CGPoint(x: skullTopX + 10, y: painter.headSize.height * 0.32)
-        nearEar.zRerotate(0.08)
+        nearEar.position = CGPoint(x: domeX + painter.headR * 0.34, y: domeY - painter.headR * 0.06)
+        nearEar.zRerotate(0.1)
         nearEar.zPosition = 1
 
         head.addChild(farEar)

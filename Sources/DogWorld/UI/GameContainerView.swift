@@ -35,6 +35,23 @@ struct GameContainerView: View {
     }
 
     var body: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DOGWORLD_PREVIEW"] == "1" {
+            SpriteView(scene: {
+                let s = DogPreviewScene(size: CGSize(width: 1280, height: 760))
+                s.scaleMode = .aspectFit
+                return s
+            }())
+            .ignoresSafeArea()
+        } else {
+            gameBody
+        }
+        #else
+        gameBody
+        #endif
+    }
+
+    private var gameBody: some View {
         ZStack {
             SpriteView(scene: scene, preferredFramesPerSecond: 60)
                 .ignoresSafeArea()

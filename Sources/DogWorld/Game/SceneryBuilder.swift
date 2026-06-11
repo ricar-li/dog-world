@@ -77,7 +77,9 @@ final class SceneryBuilder {
         case (_, false): (top, bottom) = (0x8FD3F0, 0xDDF3E4)
         case (_, true): (top, bottom) = (0x1A2348, 0x35305E)
         }
-        return DogPainter.canvas(size) { ctx in
+        // Painted as a narrow strip and stretched: the gradient is vertical,
+        // and a full-world-width canvas would exceed Metal's texture limit.
+        return DogPainter.canvas(CGSize(width: 32, height: size.height)) { ctx in
             let g = CGGradient(colorsSpace: nil,
                                colors: [hex(top), hex(bottom)] as CFArray, locations: [0, 1])!
             ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: size.height),
@@ -88,7 +90,7 @@ final class SceneryBuilder {
     // MARK: - Ground helper
 
     private func groundSprite(top: UInt32, bottom: UInt32) -> SKSpriteNode {
-        let s = SKSpriteNode(texture: DogPainter.canvas(CGSize(width: size.width, height: groundY)) { ctx in
+        let s = SKSpriteNode(texture: DogPainter.canvas(CGSize(width: 32, height: groundY)) { ctx in
             let g = CGGradient(colorsSpace: nil,
                                colors: [hex(top), hex(bottom)] as CFArray, locations: [0, 1])!
             ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: groundY),
@@ -106,7 +108,7 @@ final class SceneryBuilder {
         n.fillColor = SKColor(red: 1, green: 0.92, blue: 0.5, alpha: 1)
         n.strokeColor = .clear
         n.glowWidth = 8
-        n.position = CGPoint(x: size.width * 0.16, y: size.height * 0.82)
+        n.position = CGPoint(x: size.width * 0.5 - 360, y: size.height * 0.82)
         let pulse = SKAction.sequence([.scale(to: 1.05, duration: 1.6), .scale(to: 1.0, duration: 1.6)])
         n.run(.repeatForever(pulse))
         return n
@@ -118,7 +120,7 @@ final class SceneryBuilder {
         moon.fillColor = SKColor(white: 0.96, alpha: 1)
         moon.strokeColor = .clear
         moon.glowWidth = 6
-        moon.position = CGPoint(x: size.width * 0.82, y: size.height * 0.82)
+        moon.position = CGPoint(x: size.width * 0.5 + 360, y: size.height * 0.82)
         let crater = SKShapeNode(circleOfRadius: 36)
         crater.fillColor = SKColor(red: 0.3, green: 0.33, blue: 0.45, alpha: 0.25)
         crater.strokeColor = .clear
@@ -126,7 +128,7 @@ final class SceneryBuilder {
         moon.addChild(crater)
         n.addChild(moon)
         var seed: UInt64 = 99
-        for _ in 0..<40 {
+        for _ in 0..<110 {
             seed = seed &* 6364136223846793005 &+ 1; let fx = CGFloat(seed % 1000) / 1000
             seed = seed &* 6364136223846793005 &+ 1; let fy = CGFloat(seed % 1000) / 1000
             let star = SKShapeNode(circleOfRadius: 1.6 + CGFloat(seed % 2))
@@ -144,7 +146,7 @@ final class SceneryBuilder {
     private func fireflies() -> SKNode {
         let n = SKNode()
         var seed: UInt64 = 7
-        for _ in 0..<14 {
+        for _ in 0..<36 {
             seed = seed &* 2862933555777941757 &+ 1; let fx = CGFloat(seed % 1000) / 1000
             seed = seed &* 2862933555777941757 &+ 1; let fy = CGFloat(seed % 1000) / 1000
             let fly = SKShapeNode(circleOfRadius: 2.6)
@@ -225,7 +227,7 @@ final class SceneryBuilder {
 
         // Rolling hills behind.
         for (i, scale) in [(0, 0.9), (1, 0.7)].enumerated() {
-            let hill = SKShapeNode(ellipseOf: CGSize(width: size.width * 1.2, height: 260 * scale.1))
+            let hill = SKShapeNode(ellipseOf: CGSize(width: size.width * 0.6, height: 260 * scale.1))
             hill.fillColor = SKColor(red: 0.42 + CGFloat(i) * 0.08, green: 0.66, blue: 0.34, alpha: 1)
             hill.strokeColor = .clear
             hill.position = CGPoint(x: size.width * (0.3 + 0.4 * CGFloat(i)), y: groundY - 30)
@@ -233,7 +235,7 @@ final class SceneryBuilder {
         }
 
         // Flowers scattered on the grass.
-        addProp(flowerPatch(count: 18), z: -55)
+        addProp(flowerPatch(count: 64), z: -55)
         // Butterflies (day).
         addDay(butterflies())
     }
@@ -265,10 +267,10 @@ final class SceneryBuilder {
 
     private func butterflies() -> SKNode {
         let n = SKNode()
-        for i in 0..<3 {
+        for i in 0..<8 {
             let b = SKLabelNode(text: "🦋")
             b.fontSize = 26
-            b.position = CGPoint(x: size.width * (0.3 + 0.2 * CGFloat(i)), y: groundY + 80)
+            b.position = CGPoint(x: size.width * (0.08 + 0.115 * CGFloat(i)), y: groundY + 80)
             let path = SKAction.sequence([
                 .moveBy(x: 60, y: 40, duration: 1.5), .moveBy(x: -40, y: -50, duration: 1.4),
                 .moveBy(x: -50, y: 30, duration: 1.3), .moveBy(x: 30, y: -20, duration: 1.2)])
@@ -293,7 +295,8 @@ final class SceneryBuilder {
 
         // Cottages with lit windows at night.
         let spots: [(CGFloat, CGFloat, UInt32)] = [
-            (0.16, 1.0, 0xE08A6B), (0.78, 0.92, 0xD9C36B), (0.5, 0.8, 0xA8C97E),
+            (0.08, 1.0, 0xE08A6B), (0.3, 0.92, 0xD9C36B), (0.46, 0.8, 0xA8C97E),
+            (0.62, 0.95, 0xB48BC2), (0.78, 0.85, 0xE0B46B), (0.92, 1.05, 0x8FB6D9),
         ]
         for (fx, scale, roof) in spots {
             let house = cottage(scale: scale, roof: roof)
@@ -381,7 +384,9 @@ final class SceneryBuilder {
         addProp(foam, z: -57)
 
         // Palm tree + beach ball + crab.
-        addProp(palm(at: CGPoint(x: size.width * 0.12, y: groundY)), z: -55)
+        for fx: CGFloat in [0.05, 0.38, 0.71, 0.95] {
+            addProp(palm(at: CGPoint(x: size.width * fx, y: groundY)), z: -55)
+        }
         let ball = SKShapeNode(circleOfRadius: 22)
         ball.fillColor = .white; ball.strokeColor = .systemRed; ball.lineWidth = 3
         ball.position = CGPoint(x: size.width * 0.7, y: groundY * 0.6)
@@ -448,7 +453,7 @@ final class SceneryBuilder {
         // Greek-style temple columns + pediment.
         let temple = SKNode()
         let colW: CGFloat = 34, colH: CGFloat = 200
-        let baseX = size.width * 0.28
+        let baseX = size.width * 0.5 - 180
         for i in 0..<4 {
             let col = SKShapeNode(rect: CGRect(x: 0, y: 0, width: colW, height: colH), cornerRadius: 4)
             col.fillColor = SKColor(red: 0.85, green: 0.86, blue: 0.8, alpha: 0.95)
@@ -483,7 +488,7 @@ final class SceneryBuilder {
 
     private func jellyfish() -> SKNode {
         let n = SKNode()
-        for i in 0..<4 {
+        for i in 0..<10 {
             let j = SKNode()
             let bell = SKShapeNode(ellipseOf: CGSize(width: 40, height: 34))
             bell.fillColor = SKColor(red: 1, green: 0.6, blue: 0.85, alpha: 0.55)
@@ -494,7 +499,7 @@ final class SceneryBuilder {
                 tent.fillColor = SKColor(red: 1, green: 0.7, blue: 0.9, alpha: 0.4); tent.strokeColor = .clear
                 j.addChild(tent)
             }
-            j.position = CGPoint(x: size.width * (0.2 + 0.2 * CGFloat(i)), y: size.height * 0.6)
+            j.position = CGPoint(x: size.width * (0.05 + 0.095 * CGFloat(i)), y: size.height * 0.6)
             j.run(.repeatForever(.sequence([
                 .moveBy(x: 0, y: 30, duration: 2), .moveBy(x: 0, y: -30, duration: 2)])))
             n.addChild(j)
@@ -504,7 +509,7 @@ final class SceneryBuilder {
 
     private func seaweed() -> SKNode {
         let n = SKNode()
-        for i in 0..<6 {
+        for i in 0..<16 {
             let blade = SKShapeNode()
             let p = CGMutablePath()
             p.move(to: CGPoint(x: 0, y: 0))
@@ -512,7 +517,7 @@ final class SceneryBuilder {
             blade.path = p
             blade.strokeColor = SKColor(red: 0.2, green: 0.6, blue: 0.4, alpha: 0.85)
             blade.lineWidth = 10; blade.lineCap = .round
-            blade.position = CGPoint(x: size.width * (0.06 + 0.16 * CGFloat(i)), y: 6)
+            blade.position = CGPoint(x: size.width * (0.03 + 0.06 * CGFloat(i)), y: 6)
             let sway = SKAction.sequence([
                 .rotate(toAngle: 0.18, duration: 1.6), .rotate(toAngle: -0.18, duration: 1.6)])
             sway.timingMode = .easeInEaseOut
@@ -524,10 +529,10 @@ final class SceneryBuilder {
 
     private func bubbleStream() -> SKNode {
         let n = SKNode()
-        for i in 0..<8 {
+        for i in 0..<18 {
             let b = SKShapeNode(circleOfRadius: 3 + CGFloat(i % 3))
             b.fillColor = SKColor(white: 1, alpha: 0.3); b.strokeColor = SKColor(white: 1, alpha: 0.5)
-            b.position = CGPoint(x: size.width * (0.1 + 0.1 * CGFloat(i)), y: 0)
+            b.position = CGPoint(x: size.width * (0.04 + 0.053 * CGFloat(i)), y: 0)
             let rise = SKAction.moveBy(x: 10, y: size.height, duration: 4 + Double(i % 3))
             b.run(.repeatForever(.sequence([rise, .move(to: CGPoint(x: b.position.x, y: 0), duration: 0)])))
             n.addChild(b)
@@ -537,13 +542,21 @@ final class SceneryBuilder {
 
     private func fishSchool() -> SKNode {
         let n = SKNode()
-        for i in 0..<5 {
+        for i in 0..<12 {
             let fish = SKLabelNode(text: ["🐠", "🐟", "🐡"][i % 3])
             fish.fontSize = 24
-            fish.position = CGPoint(x: -40, y: size.height * (0.4 + 0.1 * CGFloat(i)))
-            let swim = SKAction.moveBy(x: size.width + 80, y: 20, duration: 8 + Double(i))
+            // Patrol back and forth near home, always facing swim direction
+            // (the emoji art faces left, so xScale -1 means heading right).
+            fish.xScale = -1
+            fish.position = CGPoint(x: size.width * (0.06 + 0.08 * CGFloat(i)),
+                                    y: size.height * (0.38 + 0.05 * CGFloat(i % 7)))
+            let span: CGFloat = 320 + CGFloat(i % 4) * 90
+            let t = 3.5 + Double(i % 5) * 0.7
             fish.run(.repeatForever(.sequence([
-                swim, .move(to: CGPoint(x: -40, y: fish.position.y), duration: 0)])))
+                .moveBy(x: span, y: 14, duration: t),
+                .run { fish.xScale = 1 },
+                .moveBy(x: -span, y: -14, duration: t),
+                .run { fish.xScale = -1 }])))
             n.addChild(fish)
         }
         return n

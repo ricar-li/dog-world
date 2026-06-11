@@ -10,7 +10,8 @@ final class AmbientDogController {
     private var dogs: [DogNode] = []
     private var nextTwitch: TimeInterval = 0
 
-    private let ambientScale: CGFloat = 0.8
+    /// Background dogs stay clearly smaller and dimmer than the hero dog.
+    private let ambientScale: CGFloat = 0.52
 
     func populate(in layer: SKNode, scene: GameScene, excluding excludedBreedID: String?) {
         self.worldLayer = layer
@@ -26,7 +27,7 @@ final class AmbientDogController {
 
     private func spawn(excluding excludedBreedID: String?) {
         guard let layer = worldLayer, let scene else { return }
-        let width = GameScene.designSize.width
+        let width = GameScene.worldSize.width
         let groundY = scene.worldGroundY
         let breeds = Breed.all.filter { $0.id != excludedBreedID }
         for (i, breed) in breeds.enumerated() {
@@ -37,10 +38,10 @@ final class AmbientDogController {
             // Spread across the field, a little depth via y + alpha.
             let fx = (CGFloat(i) + 0.5) / CGFloat(breeds.count)
             let x = (fx - 0.5) * width * 0.94
-            let y = groundY + CGFloat((i * 37) % 70)
+            let y = groundY - CGFloat((i * 53) % 130)
             dog.position = CGPoint(x: x, y: y)
-            dog.zPosition = 40 - CGFloat(i) * 0.1 + (y - groundY) * 0.0   // farther back = lower
-            dog.alpha = 0.96
+            dog.zPosition = 20 - CGFloat(i) * 0.1   // always behind the hero dog
+            dog.alpha = 0.88
             layer.addChild(dog)
             dogs.append(dog)
             startWandering(dog, groundY: groundY, width: width, phase: Double(i) * 0.4)
@@ -51,7 +52,7 @@ final class AmbientDogController {
         for (i, dog) in dogs.enumerated() {
             dog.removeAllActions()
             let fx = (CGFloat(i) + 0.5) / CGFloat(dogs.count)
-            dog.position = CGPoint(x: (fx - 0.5) * width * 0.94, y: groundY + CGFloat((i * 37) % 70))
+            dog.position = CGPoint(x: (fx - 0.5) * width * 0.94, y: groundY - CGFloat((i * 53) % 130))
             startWandering(dog, groundY: groundY, width: width, phase: Double(i) * 0.3)
         }
     }
@@ -76,7 +77,7 @@ final class AmbientDogController {
         case 0, 1:
             // Stroll somewhere on the field.
             let tx = CGFloat.random(in: -width * 0.46...width * 0.46)
-            let ty = groundY + CGFloat.random(in: 0...70)
+            let ty = groundY - CGFloat.random(in: 0...130)
             dog.face(right: tx >= dog.position.x)
             dog.walk()
             let dist = hypot(tx - dog.position.x, ty - dog.position.y)

@@ -84,6 +84,34 @@ struct DogPainter {
         }
     }
 
+    /// Short directional strokes that read as a real coat: slightly darker
+    /// and lighter hairs layered over the base fill, following `angle`.
+    private func furStrokes(
+        _ ctx: CGContext, in rect: CGRect, clip: CGPath,
+        angle: CGFloat, seed: UInt64, density: Int = 90
+    ) {
+        ctx.saveGState()
+        ctx.addPath(clip)
+        ctx.clip()
+        var s = seed
+        let dx = cos(angle), dy = sin(angle)
+        for i in 0..<density {
+            s = s &* 6364136223846793005 &+ 1442695040888963407
+            let fx = rect.minX + CGFloat((s >> 16) % 1000) / 1000 * rect.width
+            s = s &* 6364136223846793005 &+ 1442695040888963407
+            let fy = rect.minY + CGFloat((s >> 16) % 1000) / 1000 * rect.height
+            s = s &* 6364136223846793005 &+ 1442695040888963407
+            let len = 4 + CGFloat((s >> 16) % 5)
+            let dark = i % 2 == 0
+            ctx.setStrokeColor(dark ? p.dark.cg(0.16) : p.light.cg(0.14))
+            ctx.setLineWidth(0.9)
+            ctx.move(to: CGPoint(x: fx, y: fy))
+            ctx.addLine(to: CGPoint(x: fx + dx * len, y: fy + dy * len))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
     /// Deterministic pseudo-random spots (dalmatian).
     private func spots(_ ctx: CGContext, in rect: CGRect, count: Int, seed: UInt64) {
         var s = seed
@@ -111,34 +139,42 @@ struct DogPainter {
             let chestDepth = bottom + (top - bottom) * 0.06
             let tuck = bottom + (top - bottom) * 0.22
 
-            // Torso silhouette: high withers at the front, level back, round
-            // rump, deep chest rising into a gentle belly tuck.
+            // Anatomical torso, rear (left) to front (right): sloped croup,
+            // arched loin, high withers, prosternum bulge, deep chest rising
+            // into the belly tuck, muscled thigh at the rear.
+            let span = right - left
+            let h = top - bottom
+            let withers = CGPoint(x: right - span * 0.2, y: top)
             let path = CGMutablePath()
-            path.move(to: CGPoint(x: right - 6, y: top - 14))                       // withers
+            path.move(to: withers)
             path.addCurve(
-                to: CGPoint(x: left + 14, y: top - 8),
-                control1: CGPoint(x: right - bodyLen * 0.38, y: top + 2),
-                control2: CGPoint(x: left + bodyLen * 0.32, y: top))                // back line
+                to: CGPoint(x: left + span * 0.28, y: top - h * 0.06),
+                control1: CGPoint(x: right - span * 0.42, y: top - h * 0.10),
+                control2: CGPoint(x: left + span * 0.48, y: top - h * 0.10))        // back → loin arch
             path.addCurve(
-                to: CGPoint(x: left + 2, y: bottom + (top - bottom) * 0.42),
-                control1: CGPoint(x: left - 6, y: top - 18),
-                control2: CGPoint(x: left - 4, y: bottom + (top - bottom) * 0.62))  // rump
+                to: CGPoint(x: left + 2, y: bottom + h * 0.72),
+                control1: CGPoint(x: left + span * 0.1, y: top - h * 0.04),
+                control2: CGPoint(x: left + 1, y: bottom + h * 0.9))                // sloped croup → tail set
             path.addCurve(
-                to: CGPoint(x: left + bodyLen * 0.3, y: tuck),
-                control1: CGPoint(x: left + 4, y: tuck + 4),
-                control2: CGPoint(x: left + bodyLen * 0.16, y: tuck))               // thigh→tuck
+                to: CGPoint(x: left + span * 0.1, y: bottom + h * 0.3),
+                control1: CGPoint(x: left - 5, y: bottom + h * 0.52),
+                control2: CGPoint(x: left + 1, y: bottom + h * 0.34))               // buttock
             path.addCurve(
-                to: CGPoint(x: right - bodyLen * 0.18, y: chestDepth),
-                control1: CGPoint(x: left + bodyLen * 0.52, y: tuck - 2),
-                control2: CGPoint(x: right - bodyLen * 0.4, y: chestDepth))         // belly
+                to: CGPoint(x: left + span * 0.34, y: tuck),
+                control1: CGPoint(x: left + span * 0.2, y: bottom + h * 0.26),
+                control2: CGPoint(x: left + span * 0.26, y: tuck + 3))              // thigh → tuck
             path.addCurve(
-                to: CGPoint(x: right - 2, y: bottom + (top - bottom) * 0.52),
-                control1: CGPoint(x: right - bodyLen * 0.04, y: chestDepth),
-                control2: CGPoint(x: right + 2, y: bottom + (top - bottom) * 0.3))  // chest front
+                to: CGPoint(x: right - span * 0.24, y: chestDepth),
+                control1: CGPoint(x: left + span * 0.5, y: tuck - 3),
+                control2: CGPoint(x: right - span * 0.42, y: chestDepth + 2))       // belly line
             path.addCurve(
-                to: CGPoint(x: right - 6, y: top - 14),
-                control1: CGPoint(x: right + 4, y: top - bodyHt * 0.45),
-                control2: CGPoint(x: right - 2, y: top - 18))                       // shoulder
+                to: CGPoint(x: right - 1, y: bottom + h * 0.42),
+                control1: CGPoint(x: right - span * 0.1, y: chestDepth - 1),
+                control2: CGPoint(x: right - 2, y: bottom + h * 0.18))              // chest → prosternum
+            path.addCurve(
+                to: withers,
+                control1: CGPoint(x: right + 5, y: bottom + h * 0.72),
+                control2: CGPoint(x: right - span * 0.06, y: top - h * 0.02))       // neck front → withers
             path.closeSubpath()
 
             if fluffy || curly {
@@ -157,6 +193,16 @@ struct DogPainter {
             fillGradient(
                 ctx, path: path, top: p.light.cg(fluffy ? 0.35 : 0.22), bottom: p.base.cg(0),
                 from: CGPoint(x: 0, y: H), to: CGPoint(x: 0, y: H * 0.55))
+
+            // Muscle masses: shoulder and thigh read softly through the coat.
+            ctx.saveGState(); ctx.addPath(path); ctx.clip()
+            ctx.setFillColor(p.dark.cg(0.1))
+            ctx.fillEllipse(in: CGRect(x: right - span * 0.34, y: bottom + h * 0.16, width: span * 0.26, height: h * 0.5))
+            ctx.fillEllipse(in: CGRect(x: left + span * 0.04, y: bottom + h * 0.1, width: span * 0.3, height: h * 0.55))
+            ctx.setFillColor(p.light.cg(0.12))
+            ctx.fillEllipse(in: CGRect(x: right - span * 0.32, y: bottom + h * 0.36, width: span * 0.2, height: h * 0.3))
+            ctx.fillEllipse(in: CGRect(x: left + span * 0.08, y: bottom + h * 0.32, width: span * 0.24, height: h * 0.32))
+            ctx.restoreGState()
 
             // Markings
             ctx.saveGState()
@@ -185,6 +231,12 @@ struct DogPainter {
             ctx.setFillColor(CGColor(gray: 0, alpha: 0.12))
             ctx.fillEllipse(in: CGRect(x: left + 10, y: bottom - 10, width: W - 40, height: 22))
             ctx.restoreGState()
+
+            // Coat texture: hairs lie from the head back toward the tail.
+            furStrokes(
+                ctx, in: CGRect(x: left, y: bottom, width: W - 36, height: H - 18),
+                clip: path, angle: .pi + 0.18, seed: 17,
+                density: breed.body.furStyle == .smooth ? 70 : 130)
 
             if breed.body.furStyle == .feathered {
                 // Fringe hanging below the chest/belly line.
@@ -240,25 +292,42 @@ struct DogPainter {
 
             let path = CGMutablePath()
             if rear {
-                // Rear leg: muscular thigh tapering to the hock then paw.
-                path.move(to: CGPoint(x: cx - w * 1.1, y: H))
+                // Rear leg with real angulation: broad thigh, stifle bulging
+                // forward mid-height, hock pointing back low, then a straight
+                // metatarsus to the paw. Front edge first (dog faces right).
+                path.move(to: CGPoint(x: cx + w * 1.0, y: H))
                 path.addCurve(
-                    to: CGPoint(x: cx - w * 0.42, y: H * 0.42),
-                    control1: CGPoint(x: cx - w * 1.25, y: H * 0.74),
-                    control2: CGPoint(x: cx - w * 0.7, y: H * 0.56))
-                path.addLine(to: CGPoint(x: cx - w * 0.4, y: 12))
-                path.addLine(to: CGPoint(x: cx + w * 0.4, y: 12))
+                    to: CGPoint(x: cx + w * 0.62, y: H * 0.5),
+                    control1: CGPoint(x: cx + w * 0.92, y: H * 0.78),
+                    control2: CGPoint(x: cx + w * 0.8, y: H * 0.6))                 // → stifle
                 path.addCurve(
-                    to: CGPoint(x: cx + w * 1.1, y: H),
-                    control1: CGPoint(x: cx + w * 0.52, y: H * 0.5),
-                    control2: CGPoint(x: cx + w * 0.95, y: H * 0.78))
+                    to: CGPoint(x: cx + w * 0.1, y: H * 0.24),
+                    control1: CGPoint(x: cx + w * 0.46, y: H * 0.38),
+                    control2: CGPoint(x: cx + w * 0.2, y: H * 0.3))                 // shin
+                path.addLine(to: CGPoint(x: cx + w * 0.08, y: 12))
+                path.addLine(to: CGPoint(x: cx - w * 0.36, y: 12))
+                path.addCurve(
+                    to: CGPoint(x: cx - w * 0.52, y: H * 0.3),
+                    control1: CGPoint(x: cx - w * 0.4, y: H * 0.14),
+                    control2: CGPoint(x: cx - w * 0.56, y: H * 0.24))               // → hock point
+                path.addCurve(
+                    to: CGPoint(x: cx - w * 1.15, y: H),
+                    control1: CGPoint(x: cx - w * 0.46, y: H * 0.52),
+                    control2: CGPoint(x: cx - w * 0.95, y: H * 0.74))               // thigh back
                 path.closeSubpath()
             } else {
-                // Front leg: straight column.
-                path.move(to: CGPoint(x: cx - w * 0.62, y: H))
-                path.addLine(to: CGPoint(x: cx - w * 0.42, y: 12))
-                path.addLine(to: CGPoint(x: cx + w * 0.42, y: 12))
-                path.addLine(to: CGPoint(x: cx + w * 0.62, y: H))
+                // Front leg: straight column tapering to the pastern.
+                path.move(to: CGPoint(x: cx + w * 0.68, y: H))
+                path.addCurve(
+                    to: CGPoint(x: cx + w * 0.3, y: H * 0.3),
+                    control1: CGPoint(x: cx + w * 0.5, y: H * 0.7),
+                    control2: CGPoint(x: cx + w * 0.32, y: H * 0.42))
+                path.addLine(to: CGPoint(x: cx + w * 0.28, y: 12))
+                path.addLine(to: CGPoint(x: cx - w * 0.34, y: 12))
+                path.addCurve(
+                    to: CGPoint(x: cx - w * 0.68, y: H),
+                    control1: CGPoint(x: cx - w * 0.42, y: H * 0.4),
+                    control2: CGPoint(x: cx - w * 0.6, y: H * 0.72))
                 path.closeSubpath()
             }
             fillGradient(
@@ -281,15 +350,23 @@ struct DogPainter {
                 ctx.restoreGState()
             }
 
-            // Paw.
+            // Hairs run down the leg.
+            furStrokes(
+                ctx, in: CGRect(x: 0, y: 0, width: W, height: H), clip: path,
+                angle: -.pi / 2 + 0.12, seed: rear ? 5 : 6, density: 26)
+
+            // Paw: forward-set oval with a toe bump.
             let pawColor = sockColor ?? p.base.cg
             ctx.setFillColor(pawColor)
-            ctx.fillEllipse(in: CGRect(x: cx - w * 0.85, y: 2, width: w * 1.9, height: 13))
+            ctx.fillEllipse(in: CGRect(x: cx - w * 0.55, y: 2, width: w * 1.5, height: 13))
+            ctx.fillEllipse(in: CGRect(x: cx + w * 0.55, y: 3, width: w * 0.5, height: 10))
             // Toe line.
             ctx.setStrokeColor(p.dark.cg(0.45))
             ctx.setLineWidth(1.2)
-            ctx.move(to: CGPoint(x: cx + w * 0.15, y: 3))
-            ctx.addLine(to: CGPoint(x: cx + w * 0.15, y: 9))
+            ctx.move(to: CGPoint(x: cx + w * 0.18, y: 3))
+            ctx.addLine(to: CGPoint(x: cx + w * 0.18, y: 9))
+            ctx.move(to: CGPoint(x: cx - w * 0.18, y: 3))
+            ctx.addLine(to: CGPoint(x: cx - w * 0.18, y: 8))
             ctx.strokePath()
 
             if curly {
@@ -352,14 +429,44 @@ struct DogPainter {
             let skullC = CGPoint(x: headR + 6, y: H * 0.52)
             let muzzleTip = CGPoint(x: W - 8, y: H * 0.40)
 
-            // Skull.
+            // One continuous head outline: domed skull, brow stop, straight
+            // muzzle bridge, rounded nose, upper lip, chin, cheek and throat.
             let skull = CGMutablePath()
-            skull.addEllipse(in: CGRect(
-                x: skullC.x - headR, y: skullC.y - headR * 0.92,
-                width: headR * 2, height: headR * 1.95))
+            let start = CGPoint(x: skullC.x - headR * 0.95, y: skullC.y + headR * 0.3)
+            skull.move(to: start)
+            skull.addCurve(
+                to: CGPoint(x: skullC.x + headR * 0.12, y: skullC.y + headR * 0.96),
+                control1: CGPoint(x: skullC.x - headR * 0.95, y: skullC.y + headR * 0.78),
+                control2: CGPoint(x: skullC.x - headR * 0.42, y: skullC.y + headR * 0.96))  // occiput → dome
+            skull.addCurve(
+                to: CGPoint(x: skullC.x + headR * 0.8, y: skullC.y + headR * 0.4),
+                control1: CGPoint(x: skullC.x + headR * 0.55, y: skullC.y + headR * 0.92),
+                control2: CGPoint(x: skullC.x + headR * 0.74, y: skullC.y + headR * 0.62))  // forehead → stop
+            skull.addCurve(
+                to: CGPoint(x: muzzleTip.x - 3, y: muzzleTip.y + headR * 0.2),
+                control1: CGPoint(x: skullC.x + headR * 1.05, y: skullC.y + headR * 0.3),
+                control2: CGPoint(x: muzzleTip.x - snoutLen * 0.4, y: muzzleTip.y + headR * 0.26)) // bridge
+            skull.addCurve(
+                to: CGPoint(x: muzzleTip.x - 5, y: muzzleTip.y - headR * 0.12),
+                control1: CGPoint(x: muzzleTip.x + 2, y: muzzleTip.y + headR * 0.1),
+                control2: CGPoint(x: muzzleTip.x + 1, y: muzzleTip.y - headR * 0.06))       // nose front
+            skull.addCurve(
+                to: CGPoint(x: skullC.x + headR * 0.62, y: muzzleTip.y - headR * 0.3),
+                control1: CGPoint(x: muzzleTip.x - snoutLen * 0.3, y: muzzleTip.y - headR * 0.3),
+                control2: CGPoint(x: skullC.x + headR * 0.92, y: muzzleTip.y - headR * 0.26)) // upper lip
+            skull.addCurve(
+                to: CGPoint(x: skullC.x + headR * 0.1, y: skullC.y - headR * 0.82),
+                control1: CGPoint(x: skullC.x + headR * 0.6, y: muzzleTip.y - headR * 0.52),
+                control2: CGPoint(x: skullC.x + headR * 0.42, y: skullC.y - headR * 0.84))  // chin → jaw
+            skull.addCurve(
+                to: start,
+                control1: CGPoint(x: skullC.x - headR * 0.6, y: skullC.y - headR * 0.78),
+                control2: CGPoint(x: skullC.x - headR * 1.0, y: skullC.y - headR * 0.2))    // cheek → throat
+            skull.closeSubpath()
+
             if fluffy || curly {
-                let ring = stride(from: 0.0, to: Double.pi * 2, by: .pi / 6).map {
-                    CGPoint(x: skullC.x + cos($0) * headR * 0.95, y: skullC.y + sin($0) * headR * 0.9)
+                let ring = stride(from: 0.6, to: Double.pi * 2 - 0.6, by: .pi / 7).map {
+                    CGPoint(x: skullC.x + cos($0) * headR * 0.92, y: skullC.y + sin($0) * headR * 0.88)
                 }
                 tuft(ctx, along: ring, radius: curly ? 6 : 8, color: p.base.cg)
             }
@@ -367,43 +474,46 @@ struct DogPainter {
                 ctx, path: skull, top: p.base.cg, bottom: p.dark.cg,
                 from: CGPoint(x: skullC.x, y: H), to: CGPoint(x: skullC.x, y: 0))
 
-            // Muzzle wedge from skull toward the nose.
-            let muzzle = CGMutablePath()
-            let mTop = CGPoint(x: skullC.x + headR * 0.3, y: skullC.y + headR * 0.34)
-            muzzle.move(to: mTop)
-            muzzle.addCurve(
-                to: CGPoint(x: muzzleTip.x, y: muzzleTip.y + 7),
-                control1: CGPoint(x: skullC.x + headR * 0.95, y: skullC.y + headR * 0.3),
-                control2: CGPoint(x: muzzleTip.x - snoutLen * 0.4, y: muzzleTip.y + 12))
-            muzzle.addCurve(
-                to: CGPoint(x: muzzleTip.x - snoutLen * 0.5, y: muzzleTip.y - headR * 0.5),
-                control1: CGPoint(x: muzzleTip.x + 4, y: muzzleTip.y - 6),
-                control2: CGPoint(x: muzzleTip.x - snoutLen * 0.2, y: muzzleTip.y - headR * 0.46))
-            muzzle.addCurve(
-                to: CGPoint(x: skullC.x + headR * 0.2, y: skullC.y - headR * 0.62),
-                control1: CGPoint(x: skullC.x + headR * 0.9, y: muzzleTip.y - headR * 0.6),
-                control2: CGPoint(x: skullC.x + headR * 0.5, y: skullC.y - headR * 0.72))
-            muzzle.closeSubpath()
-
-            let muzzleColor: CGColor = switch breed.body.markings {
-            case .creamPoints, .huskyMask, .whiteTrim: p.light.cg
-            case .tricolor: p.light.cg
-            case .spots, .none: p.base.cg
+            // Lighter muzzle/lower-face patch for breeds that have one.
+            let muzzleColor: CGColor? = switch breed.body.markings {
+            case .creamPoints, .huskyMask, .whiteTrim, .tricolor: p.light.cg
+            case .spots, .none: nil
             }
-            ctx.setFillColor(muzzleColor)
-            ctx.addPath(muzzle)
-            ctx.fillPath()
+            if let muzzleColor {
+                ctx.saveGState()
+                ctx.addPath(skull)
+                ctx.clip()
+                ctx.setFillColor(muzzleColor)
+                let patch = CGMutablePath()
+                patch.move(to: CGPoint(x: skullC.x + headR * 0.55, y: skullC.y + headR * 0.34))
+                patch.addLine(to: CGPoint(x: W, y: muzzleTip.y + headR * 0.16))
+                patch.addLine(to: CGPoint(x: W, y: 0))
+                patch.addLine(to: CGPoint(x: skullC.x + headR * 0.05, y: 0))
+                patch.closeSubpath()
+                ctx.addPath(patch)
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+
+            // Coat texture sweeping back from the face.
+            furStrokes(
+                ctx, in: CGRect(x: 0, y: H * 0.2, width: W * 0.7, height: H * 0.75),
+                clip: skull, angle: .pi - 0.25, seed: 23, density: 55)
 
             // Head markings.
             switch breed.body.markings {
             case .creamPoints:
-                ctx.setFillColor(p.light.cg)
-                ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.72, y: skullC.y - headR * 0.7, width: headR * 1.0, height: headR * 0.8)) // cheek
+                ctx.setFillColor(p.light.cg(0.45))
+                ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.8, y: skullC.y - headR * 0.78, width: headR * 1.16, height: headR * 0.95)) // cheek halo
+                ctx.setFillColor(p.light.cg(0.85))
+                ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.68, y: skullC.y - headR * 0.68, width: headR * 0.95, height: headR * 0.75)) // cheek
                 ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.05, y: skullC.y + headR * 0.42, width: headR * 0.34, height: headR * 0.26)) // brow
                 ctx.fillEllipse(in: CGRect(x: skullC.x + headR * 0.42, y: skullC.y + headR * 0.42, width: headR * 0.34, height: headR * 0.26))
             case .huskyMask:
-                ctx.setFillColor(p.light.cg)
-                ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.85, y: skullC.y - headR * 0.85, width: headR * 1.5, height: headR * 1.1)) // lower face
+                ctx.setFillColor(p.light.cg(0.5))
+                ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.92, y: skullC.y - headR * 0.92, width: headR * 1.66, height: headR * 1.26)) // mask halo
+                ctx.setFillColor(p.light.cg(0.9))
+                ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.82, y: skullC.y - headR * 0.82, width: headR * 1.45, height: headR * 1.06)) // lower face
                 ctx.fillEllipse(in: CGRect(x: skullC.x - headR * 0.1, y: skullC.y + headR * 0.36, width: headR * 0.4, height: headR * 0.3))  // brows
                 ctx.fillEllipse(in: CGRect(x: skullC.x + headR * 0.44, y: skullC.y + headR * 0.36, width: headR * 0.4, height: headR * 0.3))
             case .whiteTrim:
@@ -438,16 +548,24 @@ struct DogPainter {
                 break
             }
 
-            // Eye — small and almond-shaped with a natural highlight.
-            let eyeC = CGPoint(x: skullC.x + headR * 0.34, y: skullC.y + headR * 0.18)
+            // Eye — small and almond-shaped with a natural highlight, set
+            // just above and behind the stop. A faint brow ridge above it.
+            let eyeC = CGPoint(x: skullC.x + headR * 0.42, y: skullC.y + headR * 0.3)
+            ctx.setStrokeColor(p.dark.cg(0.5))
+            ctx.setLineWidth(1.6)
+            ctx.move(to: CGPoint(x: eyeC.x - 9, y: eyeC.y + 9))
+            ctx.addQuadCurve(
+                to: CGPoint(x: eyeC.x + 8, y: eyeC.y + 10),
+                control: CGPoint(x: eyeC.x, y: eyeC.y + 13))
+            ctx.strokePath()
             ctx.setFillColor(CGColor(gray: 0.08, alpha: 1))
-            ctx.fillEllipse(in: CGRect(x: eyeC.x - 6.5, y: eyeC.y - 5, width: 13, height: 10.5))
+            ctx.fillEllipse(in: CGRect(x: eyeC.x - 8, y: eyeC.y - 6, width: 16, height: 12.5))
             ctx.setFillColor(p.eye.cg)
-            ctx.fillEllipse(in: CGRect(x: eyeC.x - 4.5, y: eyeC.y - 4, width: 9, height: 8.5))
+            ctx.fillEllipse(in: CGRect(x: eyeC.x - 5.5, y: eyeC.y - 5, width: 11, height: 10.5))
             ctx.setFillColor(CGColor(gray: 0.05, alpha: 1))
-            ctx.fillEllipse(in: CGRect(x: eyeC.x - 2.2, y: eyeC.y - 2.6, width: 5, height: 5.4))
+            ctx.fillEllipse(in: CGRect(x: eyeC.x - 2.8, y: eyeC.y - 3.2, width: 6, height: 6.4))
             ctx.setFillColor(CGColor(gray: 1, alpha: 0.9))
-            ctx.fillEllipse(in: CGRect(x: eyeC.x + 0.4, y: eyeC.y + 0.8, width: 2.6, height: 2.4))
+            ctx.fillEllipse(in: CGRect(x: eyeC.x + 0.6, y: eyeC.y + 1.0, width: 3.2, height: 3.0))
             // Upper lid line.
             ctx.setStrokeColor(p.dark.cg(0.8))
             ctx.setLineWidth(1.4)
@@ -463,6 +581,14 @@ struct DogPainter {
             ctx.fillEllipse(in: CGRect(x: noseC.x - 7.5, y: noseC.y - 5.5, width: 15, height: 11.5))
             ctx.setFillColor(CGColor(gray: 1, alpha: 0.25))
             ctx.fillEllipse(in: CGRect(x: noseC.x - 4, y: noseC.y + 1, width: 5, height: 3))
+            // Nostril slit.
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.55))
+            ctx.setLineWidth(1.4)
+            ctx.move(to: CGPoint(x: noseC.x + 3.5, y: noseC.y + 1))
+            ctx.addQuadCurve(
+                to: CGPoint(x: noseC.x + 2.5, y: noseC.y - 2.5),
+                control: CGPoint(x: noseC.x + 4.5, y: noseC.y - 1))
+            ctx.strokePath()
 
             ctx.setStrokeColor(p.nose.cg(0.75))
             ctx.setLineWidth(1.6)
