@@ -11,6 +11,7 @@ struct HUDView: View {
     let onTool: (Tool?) -> Void
     let onOutfits: () -> Void
     let onChangeDog: () -> Void
+    let onBirthPuppy: () -> Void
 
     @State private var activeTool: Tool?
 
@@ -61,6 +62,12 @@ struct HUDView: View {
                     onNight(!state.isNight)
                 }
                 RoundIconButton(symbol: "tshirt.fill", label: "换装", isOn: false, tint: .pink, action: onOutfits)
+                RoundIconButton(
+                    symbol: "heart.fill",
+                    label: "生小狗 \(state.puppyCount)/\(GameState.maxPuppies)",
+                    isOn: false, tint: .red, action: onBirthPuppy)
+                    .disabled(!state.canBirthPuppy)
+                    .opacity(state.canBirthPuppy ? 1 : 0.4)
                 RoundIconButton(symbol: "pawprint.fill", label: "换狗", isOn: false, tint: .brown, action: onChangeDog)
             }
             .padding(8)

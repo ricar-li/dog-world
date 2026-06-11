@@ -6,15 +6,14 @@ import Observation
 @MainActor
 @Observable
 final class GameState {
-    /// Cumulative play seconds before a puppy is born.
-    static let puppyThreshold: TimeInterval = 15 * 60
+    static let maxPuppies = 3
 
     private(set) var breedID: String?
     var dogName: String = ""
     var outfitID: String?
     private(set) var gems: Int = 0
     private(set) var totalPlaySeconds: TimeInterval = 0
-    private(set) var puppyBorn: Bool = false
+    private(set) var puppyCount: Int = 0
     var location: Location = .meadow
     var isNight: Bool = false
 
@@ -24,9 +23,7 @@ final class GameState {
     var outfit: Outfit? { outfitID.flatMap(Outfit.named) }
     var hasChosenDog: Bool { breed != nil && !dogName.isEmpty }
 
-    /// True once enough play time has accumulated and the birth scene
-    /// hasn't played yet. GameScene calls `markPuppyBorn()` after it does.
-    var puppyReady: Bool { totalPlaySeconds >= Self.puppyThreshold && !puppyBorn }
+    var canBirthPuppy: Bool { puppyCount < Self.maxPuppies }
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL
@@ -64,8 +61,10 @@ final class GameState {
         if Int(totalPlaySeconds) % 10 == 0 { save() }
     }
 
-    func markPuppyBorn() {
-        puppyBorn = true
+    /// One more puppy joins the litter (button-driven, capped).
+    func addPuppy() {
+        guard canBirthPuppy else { return }
+        puppyCount += 1
         save()
     }
 
@@ -77,7 +76,7 @@ final class GameState {
         var outfitID: String?
         var gems: Int
         var totalPlaySeconds: TimeInterval
-        var puppyBorn: Bool
+        var puppyCount: Int?
         var location: Location
         var isNight: Bool
     }
@@ -90,7 +89,7 @@ final class GameState {
         outfitID = snap.outfitID
         gems = snap.gems
         totalPlaySeconds = snap.totalPlaySeconds
-        puppyBorn = snap.puppyBorn
+        puppyCount = snap.puppyCount ?? 0
         location = snap.location
         isNight = snap.isNight
     }
@@ -98,7 +97,7 @@ final class GameState {
     func save() {
         let snap = Snapshot(
             breedID: breedID, dogName: dogName, outfitID: outfitID, gems: gems,
-            totalPlaySeconds: totalPlaySeconds, puppyBorn: puppyBorn,
+            totalPlaySeconds: totalPlaySeconds, puppyCount: puppyCount,
             location: location, isNight: isNight)
         do {
             try FileManager.default.createDirectory(

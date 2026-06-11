@@ -77,7 +77,8 @@ struct GameContainerView: View {
                 onNight: { scene.setNight($0) },
                 onTool: { scene.selectTool($0) },
                 onOutfits: { showOutfits = true },
-                onChangeDog: { state.resetDogChoice() })
+                onChangeDog: { state.resetDogChoice() },
+                onBirthPuppy: { scene.birthPuppy() })
 
             if bridge.puppyJustBorn {
                 PuppyBanner()

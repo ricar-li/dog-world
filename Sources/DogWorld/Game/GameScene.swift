@@ -74,7 +74,7 @@ final class GameScene: SKScene {
         ambient.populate(in: worldLayer, scene: self, excluding: state.breed?.id)
         tools = ToolActions(scene: self, worldLayer: worldLayer)
 
-        if state.puppyBorn { spawnLitter(animated: false) }
+        for _ in 0..<state.puppyCount { spawnOnePuppy(animated: false) }
     }
 
     // MARK: - Dogs
@@ -92,28 +92,34 @@ final class GameScene: SKScene {
         playerDog = dog
     }
 
-    /// Mom has a whole litter: three puppies that trail her in a line.
-    private func spawnLitter(animated: Bool) {
-        guard let breed = state.breed, puppies.isEmpty else { return }
-        for j in 0..<3 {
-            let pup = DogNode(breed: breed)
-            pup.hideName()
-            pup.setScale(0.42 * breed.scale)
-            pup.setBubbleHelmet(state.location.isUnderwater)
-            pup.position = CGPoint(x: -70 - CGFloat(j) * 55, y: worldGroundY - CGFloat(j % 2) * 14)
-            pup.zPosition = 49 - CGFloat(j)
-            worldLayer.addChild(pup)
-            puppies.append(pup)
-            if animated {
-                pup.setScale(0.01)
-                pup.run(.sequence([
-                    .wait(forDuration: Double(j) * 0.35),
-                    .scale(to: 0.42 * breed.scale, duration: 0.6),
-                    .run { pup.celebrate() }]))
-                emitHearts(at: pup.position)
-            }
+    /// The HUD button births one puppy per press, up to the cap.
+    func birthPuppy() {
+        guard state.canBirthPuppy, state.breed != nil else { return }
+        state.addPuppy()
+        spawnOnePuppy(animated: true)
+    }
+
+    private func spawnOnePuppy(animated: Bool) {
+        guard let breed = state.breed, puppies.count < GameState.maxPuppies,
+              let mom = playerDog else { return }
+        let j = puppies.count
+        let pup = DogNode(breed: breed)
+        pup.hideName()
+        pup.setScale(0.42 * breed.scale)
+        pup.setBubbleHelmet(state.location.isUnderwater)
+        pup.position = CGPoint(x: mom.position.x - 70 - CGFloat(j) * 55,
+                               y: worldGroundY - CGFloat(j % 2) * 14)
+        pup.zPosition = 49 - CGFloat(j)
+        worldLayer.addChild(pup)
+        puppies.append(pup)
+        if animated {
+            pup.setScale(0.01)
+            pup.run(.sequence([
+                .scale(to: 0.42 * breed.scale, duration: 0.6),
+                .run { pup.celebrate() }]))
+            emitHearts(at: pup.position)
+            SoundFactory.shared.play(.happy)
         }
-        if animated { SoundFactory.shared.play(.happy) }
     }
 
     func reloadDog() {
@@ -122,7 +128,7 @@ final class GameScene: SKScene {
         puppies.forEach { $0.removeFromParent() }
         puppies = []
         spawnPlayerDog()
-        if state.puppyBorn { spawnLitter(animated: false) }
+        for _ in 0..<state.puppyCount { spawnOnePuppy(animated: false) }
         ambient.repopulate(excluding: state.breed?.id)
     }
 
@@ -234,11 +240,6 @@ final class GameScene: SKScene {
         if playClock >= 1 {
             state.accumulatePlayTime(playClock)
             playClock = 0
-            if state.puppyReady {
-                state.markPuppyBorn()
-                spawnLitter(animated: true)
-                gameDelegate?.puppyWasBorn()
-            }
         }
         // The litter trails mom in a little line.
         if let dog = playerDog {

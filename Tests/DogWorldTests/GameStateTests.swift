@@ -21,7 +21,7 @@ final class GameStateTests: XCTestCase {
         let state = GameState(fileURL: tempFile)
         XCTAssertFalse(state.hasChosenDog)
         XCTAssertEqual(state.gems, 0)
-        XCTAssertFalse(state.puppyReady)
+        XCTAssertTrue(state.canBirthPuppy)
     }
 
     func testSaveAndReloadRoundTrip() {
@@ -42,19 +42,19 @@ final class GameStateTests: XCTestCase {
         XCTAssertTrue(reloaded.isNight)
     }
 
-    func testPuppyArrivesAfterFifteenMinutes() {
+    func testPuppyButtonBirthsUpToThree() {
         let state = GameState(fileURL: tempFile)
-        state.accumulatePlayTime(14 * 60)
-        XCTAssertFalse(state.puppyReady)
-        state.accumulatePlayTime(61)
-        XCTAssertTrue(state.puppyReady)
-
-        state.markPuppyBorn()
-        XCTAssertFalse(state.puppyReady, "birth scene plays only once")
+        XCTAssertTrue(state.canBirthPuppy)
+        for expected in 1...3 {
+            state.addPuppy()
+            XCTAssertEqual(state.puppyCount, expected)
+        }
+        XCTAssertFalse(state.canBirthPuppy)
+        state.addPuppy()
+        XCTAssertEqual(state.puppyCount, 3, "capped at three")
 
         let reloaded = GameState(fileURL: tempFile)
-        XCTAssertTrue(reloaded.puppyBorn, "puppy survives relaunch")
-        XCTAssertGreaterThan(reloaded.totalPlaySeconds, 14 * 60, "play time persists")
+        XCTAssertEqual(reloaded.puppyCount, 3, "litter survives relaunch")
     }
 
     func testCorruptSaveFileStartsFresh() throws {
