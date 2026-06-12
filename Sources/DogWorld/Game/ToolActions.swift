@@ -21,7 +21,7 @@ final class ToolActions {
         location: Location, reward: @escaping (Int) -> Void
     ) {
         switch tool {
-        case .axe: chop(dog: dog, at: target)
+        case .axe: break   // axe is routed through chop(dog:tree:) by the scene
         case .pickaxe: mine(dog: dog, at: target, reward: reward)
         case .sword: fight(dog: dog, at: target)
         case .potty: potty(dog: dog, at: target)
@@ -41,11 +41,10 @@ final class ToolActions {
 
     // MARK: - Axe → chop a tree
 
-    private func chop(dog: DogNode, at target: CGPoint) {
-        let treeX = target.x
-        let tree = makeTree(at: CGPoint(x: treeX, y: groundY))
-        worldLayer.addChild(tree)
-
+    /// Chops a standing tree from the scenery; `onFelled` lets the scene
+    /// schedule a regrow at the same spot.
+    func chop(dog: DogNode, tree: SKNode, onFelled: @escaping (CGPoint) -> Void) {
+        let treeX = tree.position.x
         runTo(dog, x: treeX - 70) {
             dog.face(right: true)
             let axe = SKLabelNode(text: "🪓"); axe.fontSize = 34
@@ -66,11 +65,12 @@ final class ToolActions {
             axe.run(.sequence([chops, .run {
                 axe.removeFromParent()
                 self.fellTree(tree, dropLogAt: treeX, dog: dog)
+                onFelled(CGPoint(x: treeX, y: self.groundY))
             }]))
         }
     }
 
-    private func makeTree(at pos: CGPoint) -> SKNode {
+    static func makeTree(at pos: CGPoint) -> SKNode {
         let n = SKNode(); n.position = pos
         n.zPosition = 45
         let trunk = SKShapeNode(rect: CGRect(x: -10, y: 0, width: 20, height: 90), cornerRadius: 4)

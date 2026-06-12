@@ -42,19 +42,19 @@ final class GameStateTests: XCTestCase {
         XCTAssertTrue(reloaded.isNight)
     }
 
-    func testPuppyButtonBirthsUpToThree() {
+    func testPuppyButtonBirthsUpToTwelve() {
         let state = GameState(fileURL: tempFile)
         XCTAssertTrue(state.canBirthPuppy)
-        for expected in 1...3 {
+        for expected in 1...GameState.maxPuppies {
             state.addPuppy()
             XCTAssertEqual(state.puppyCount, expected)
         }
         XCTAssertFalse(state.canBirthPuppy)
         state.addPuppy()
-        XCTAssertEqual(state.puppyCount, 3, "capped at three")
+        XCTAssertEqual(state.puppyCount, GameState.maxPuppies, "capped at max")
 
         let reloaded = GameState(fileURL: tempFile)
-        XCTAssertEqual(reloaded.puppyCount, 3, "litter survives relaunch")
+        XCTAssertEqual(reloaded.puppyCount, GameState.maxPuppies, "litter survives relaunch")
     }
 
     func testCorruptSaveFileStartsFresh() throws {

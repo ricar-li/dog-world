@@ -13,11 +13,12 @@ A native, kid-friendly (ages 5–7) dog-world game for **macOS 27** and
   hat, rainbow cape. Change any time.
 - **5 locations** with day/night toggle: 家里, 草地, 村庄, 沙滩, 海底神殿
   (the dog wears a bubble helmet underwater).
-- **Tools & behaviors**: 🪓 chop a tree, ⛏️ mine gems, ⚔️ bonk a slime,
-  🥏 throw & fetch a frisbee, 🚽 potty (a flower grows). Tools that don't
-  fit a place are dimmed (no axe indoors, etc.).
-- **Puppy**: after 15 minutes of cumulative play a puppy is born and follows
-  the player dog.
+- **Tools & behaviors**: 🪓 chop a real standing tree (they grow in each
+  outdoor location and regrow ~18s after being felled), ⛏️ mine gems,
+  ⚔️ bonk a slime, 🥏 throw & fetch a frisbee, 🚽 potty (a flower grows).
+  Tools that don't fit a place are dimmed (no axe indoors, etc.).
+- **Puppies**: a HUD button births one puppy per press, up to 12; the
+  litter trails the player dog and survives relaunch.
 - **Ambient pack**: the 9 unselected breeds roam and play in the background,
   drawn a little smaller than your dog.
 - No failure states, no timers; everything auto-saves.

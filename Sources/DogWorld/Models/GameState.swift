@@ -6,7 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class GameState {
-    static let maxPuppies = 3
+    static let maxPuppies = 12
 
     private(set) var breedID: String?
     var dogName: String = ""

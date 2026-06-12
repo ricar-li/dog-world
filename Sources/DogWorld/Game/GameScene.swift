@@ -38,6 +38,12 @@ final class GameScene: SKScene {
     private let worldLayer = SKNode()
     private let cam = SKCameraNode()
 
+    /// Standing trees the axe can chop; planted per location, regrow after
+    /// being felled. Lives in its own layer so pending regrows cancel on
+    /// location change (removeAllActions).
+    private let treeLayer = SKNode()
+    private var standingTrees: [SKNode] = []
+
     init(state: GameState) {
         self.state = state
         super.init(size: Self.designSize)
@@ -70,6 +76,9 @@ final class GameScene: SKScene {
         scenery.node.position = CGPoint(x: -Self.worldSize.width / 2,
                                         y: -Self.designSize.height / 2)
         worldLayer.addChild(scenery.node)
+
+        worldLayer.addChild(treeLayer)
+        plantTrees()
 
         spawnPlayerDog()
         ambient.populate(in: worldLayer, scene: self, excluding: state.breed?.id)
@@ -139,6 +148,7 @@ final class GameScene: SKScene {
         state.location = location
         state.save()
         scenery.build(location: location, night: state.isNight)
+        plantTrees()
         playerDog?.setBubbleHelmet(location.isUnderwater)
         puppies.forEach { $0.setBubbleHelmet(location.isUnderwater) }
         ambient.relocate(groundY: worldGroundY, width: Self.worldSize.width)
@@ -156,6 +166,42 @@ final class GameScene: SKScene {
         selectedTool = tool
     }
 
+    // MARK: - Trees (axe targets)
+
+    /// Re-plants the location's chopable trees, cancelling pending regrows.
+    private func plantTrees() {
+        treeLayer.removeAllActions()
+        treeLayer.removeAllChildren()
+        standingTrees = []
+        guard state.location.hasTrees else { return }
+        let half = Self.worldSize.width / 2
+        for fraction: CGFloat in [-0.82, -0.55, -0.3, 0.18, 0.45, 0.7, 0.88] {
+            let x = half * fraction + .random(in: -40...40)
+            plantTree(at: CGPoint(x: x, y: worldGroundY))
+        }
+    }
+
+    private func plantTree(at pos: CGPoint) {
+        let tree = ToolActions.makeTree(at: pos)
+        treeLayer.addChild(tree)
+        standingTrees.append(tree)
+    }
+
+    private func nearestStandingTree(toX x: CGFloat) -> SKNode? {
+        standingTrees.min { abs($0.position.x - x) < abs($1.position.x - x) }
+    }
+
+    private func chopTree(near target: CGPoint, dog: DogNode) {
+        guard let tree = nearestStandingTree(toX: target.x) else { return }
+        standingTrees.removeAll { $0 === tree }
+        tools?.chop(dog: dog, tree: tree) { [weak self] pos in
+            // Regrow on the layer so a location change cancels it.
+            self?.treeLayer.run(.sequence([
+                .wait(forDuration: 18),
+                .run { self?.plantTree(at: pos) }]))
+        }
+    }
+
     // MARK: - Input
 
     /// A tap/click at a design-space point.
@@ -163,12 +209,14 @@ final class GameScene: SKScene {
         guard let dog = playerDog else { return }
         // Map through the camera: offset from screen center scales with zoom.
         let off = toWorld(point)
-        var target = CGPoint(x: off.x * cam.xScale + cam.position.x,
+        let target = CGPoint(x: off.x * cam.xScale + cam.position.x,
                              y: off.y * cam.yScale + cam.position.y)
 
         if let tool = selectedTool, tool.isAvailable(in: state.location) {
             if tool == .frisbee {
                 tools?.throwFrisbee(dog: dog, to: target, groundY: worldGroundY)
+            } else if tool == .axe {
+                chopTree(near: target, dog: dog)
             } else {
                 tools?.perform(tool, dog: dog, near: target, location: state.location) { [weak self] gems in
                     if gems > 0 {
