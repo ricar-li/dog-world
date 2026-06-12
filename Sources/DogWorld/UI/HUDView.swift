@@ -19,6 +19,8 @@ struct HUDView: View {
     /// True on any iPhone orientation (portrait: compact width; landscape:
     /// compact height). iPad stays regular in both, keeping full-size HUD.
     private var compact: Bool { hSize == .compact || vSize == .compact }
+    /// iPhone held sideways: vertical space is scarce, HUD hugs the edges.
+    private var landscapePhone: Bool { vSize == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +37,12 @@ struct HUDView: View {
         Group {
         if compact {
             VStack(spacing: 5) {
-                HStack(alignment: .top) { locationCluster; Spacer(); actionCluster }
+                if landscapePhone {
+                    // Landscape: everything grouped on the right.
+                    HStack(alignment: .top, spacing: 6) { Spacer(); locationCluster; actionCluster }
+                } else {
+                    HStack(alignment: .top) { locationCluster; Spacer(); actionCluster }
+                }
                 HStack { Spacer(); gemCounter }
             }
         } else {
@@ -97,7 +104,8 @@ struct HUDView: View {
         HStack(spacing: compact ? 7 : 14) {
             ForEach(Tool.allCases) { tool in
                 let enabled = tool.isAvailable(in: state.location)
-                ToolButton(tool: tool, isActive: activeTool == tool, enabled: enabled, compact: compact) {
+                ToolButton(tool: tool, isActive: activeTool == tool, enabled: enabled,
+                           compact: compact, small: landscapePhone) {
                     if activeTool == tool {
                         activeTool = nil; onTool(nil)
                     } else {
@@ -153,6 +161,7 @@ private struct ToolButton: View {
     let isActive: Bool
     let enabled: Bool
     var compact: Bool = false
+    var small: Bool = false
     let action: () -> Void
 
     private var emoji: String {
@@ -168,11 +177,12 @@ private struct ToolButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 1) {
-                Text(emoji).font(.system(size: compact ? 22 : 34))
-                Text(tool.name).font(.system(size: compact ? 8 : 11, weight: .bold))
+                Text(emoji).font(.system(size: small ? 15 : compact ? 22 : 34))
+                Text(tool.name).font(.system(size: small ? 6.5 : compact ? 8 : 11, weight: .bold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(width: compact ? 48 : 70, height: compact ? 48 : 70)
+            .frame(width: small ? 35 : compact ? 48 : 70, height: small ? 35 : compact ? 48 : 70)
             .background(isActive ? AnyShapeStyle(Color.yellow.opacity(0.85)) : AnyShapeStyle(.white.opacity(0.7)),
                         in: RoundedRectangle(cornerRadius: compact ? 13 : 20))
             .overlay(RoundedRectangle(cornerRadius: compact ? 13 : 20)
