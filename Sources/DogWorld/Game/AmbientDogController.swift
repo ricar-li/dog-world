@@ -37,7 +37,8 @@ final class AmbientDogController {
             dog.setBubbleHelmet(false)
             // Spread across the field, a little depth via y + alpha.
             let fx = (CGFloat(i) + 0.5) / CGFloat(breeds.count)
-            let x = (fx - 0.5) * width * 0.94
+            var x = (fx - 0.5) * width * 0.94
+            if abs(x) < 280 { x += x >= 0 ? 320 : -320 }   // hero spawns at center
             let y = groundY - CGFloat((i * 53) % 130)
             dog.position = CGPoint(x: x, y: y)
             dog.zPosition = 20 - CGFloat(i) * 0.1   // always behind the hero dog
@@ -75,8 +76,12 @@ final class AmbientDogController {
         }
         switch choice {
         case 0, 1:
-            // Stroll somewhere on the field.
-            let tx = CGFloat.random(in: -width * 0.46...width * 0.46)
+            // Stroll somewhere on the field — but give the hero dog space so
+            // the screen around the player never gets crowded.
+            var tx = CGFloat.random(in: -width * 0.46...width * 0.46)
+            if let px = scene?.playerX, abs(tx - px) < 280 {
+                tx = px + (tx >= px ? 280 : -280) + CGFloat.random(in: 0...200) * (tx >= px ? 1 : -1)
+            }
             let ty = groundY - CGFloat.random(in: 0...130)
             dog.face(right: tx >= dog.position.x)
             dog.walk()

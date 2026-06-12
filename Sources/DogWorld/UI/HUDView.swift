@@ -14,6 +14,8 @@ struct HUDView: View {
     let onBirthPuppy: () -> Void
 
     @State private var activeTool: Tool?
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,67 +23,78 @@ struct HUDView: View {
             Spacer()
             bottomBar
         }
-        .padding(14)
+        .padding(compact ? 8 : 14)
     }
 
     // MARK: - Top
 
     private var topBar: some View {
+        Group {
+        if compact {
+            VStack(spacing: 5) {
+                HStack { locationCluster; Spacer(); gemCounter }
+                HStack { Spacer(); actionCluster }
+            }
+        } else {
+            HStack(alignment: .top) { locationCluster; Spacer(); gemCounter; Spacer(); actionCluster }
+        }
+        }
+    }
+
+    private var locationCluster: some View {
         HStack(alignment: .top) {
             // Locations
-            HStack(spacing: 8) {
+            HStack(spacing: compact ? 4 : 8) {
                 ForEach(Location.allCases) { loc in
                     RoundIconButton(
                         symbol: loc.symbol, label: loc.name,
-                        isOn: state.location == loc, tint: .green) {
+                        isOn: state.location == loc, tint: .green, compact: compact) {
                         onLocation(loc)
                     }
                 }
             }
-            .padding(8)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+            .padding(compact ? 5 : 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 14 : 22))
+        }
+    }
 
-            Spacer()
-
-            // Gem counter
+    private var gemCounter: some View {
             Label("\(bridge.gems)", systemImage: "diamond.fill")
-                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                .font(.system(size: compact ? 14 : 22, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 16).padding(.vertical, 10)
+                .padding(.horizontal, compact ? 10 : 16).padding(.vertical, compact ? 6 : 10)
                 .background(Color.cyan.gradient, in: Capsule())
                 .shadow(radius: 3)
+    }
 
-            Spacer()
-
-            // Day/night + outfits + change dog
-            HStack(spacing: 8) {
+    private var actionCluster: some View {
+            HStack(spacing: compact ? 4 : 8) {
                 RoundIconButton(
                     symbol: state.isNight ? "moon.stars.fill" : "sun.max.fill",
                     label: state.isNight ? "夜晚" : "白天",
-                    isOn: false, tint: state.isNight ? .indigo : .orange) {
+                    isOn: false, tint: state.isNight ? .indigo : .orange, compact: compact) {
                     onNight(!state.isNight)
                 }
-                RoundIconButton(symbol: "tshirt.fill", label: "换装", isOn: false, tint: .pink, action: onOutfits)
+                RoundIconButton(symbol: "tshirt.fill", label: "换装", isOn: false, tint: .pink, compact: compact, action: onOutfits)
                 RoundIconButton(
                     symbol: "heart.fill",
-                    label: "生小狗 \(state.puppyCount)/\(GameState.maxPuppies)",
-                    isOn: false, tint: .red, action: onBirthPuppy)
+                    label: (compact ? "小狗" : "生小狗") + " \(state.puppyCount)/\(GameState.maxPuppies)",
+                    isOn: false, tint: .red, compact: compact, action: onBirthPuppy)
                     .disabled(!state.canBirthPuppy)
                     .opacity(state.canBirthPuppy ? 1 : 0.4)
-                RoundIconButton(symbol: "pawprint.fill", label: "换狗", isOn: false, tint: .brown, action: onChangeDog)
+                RoundIconButton(symbol: "pawprint.fill", label: "换狗", isOn: false, tint: .brown, compact: compact, action: onChangeDog)
             }
-            .padding(8)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-        }
+            .padding(compact ? 5 : 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 14 : 22))
     }
 
     // MARK: - Bottom
 
     private var bottomBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: compact ? 7 : 14) {
             ForEach(Tool.allCases) { tool in
                 let enabled = tool.isAvailable(in: state.location)
-                ToolButton(tool: tool, isActive: activeTool == tool, enabled: enabled) {
+                ToolButton(tool: tool, isActive: activeTool == tool, enabled: enabled, compact: compact) {
                     if activeTool == tool {
                         activeTool = nil; onTool(nil)
                     } else {
@@ -90,8 +103,8 @@ struct HUDView: View {
                 }
             }
         }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .padding(compact ? 7 : 12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 18 : 28))
         // A tool stays "armed" only until the next world tap; reflect that by
         // clearing the highlight shortly after selection.
         .onChange(of: activeTool) { _, newValue in
@@ -111,20 +124,22 @@ private struct RoundIconButton: View {
     let label: String
     let isOn: Bool
     let tint: Color
+    var compact: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .bold))
-                Text(label).font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: compact ? 15 : 22, weight: .bold))
+                Text(label).font(.system(size: compact ? 7.5 : 10, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(width: 52, height: 52)
+            .frame(width: compact ? 38 : 52, height: compact ? 38 : 52)
             .foregroundStyle(isOn ? .white : tint)
             .background(isOn ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(.white.opacity(0.6)),
-                        in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint, lineWidth: isOn ? 0 : 2))
+                        in: RoundedRectangle(cornerRadius: compact ? 11 : 16))
+            .overlay(RoundedRectangle(cornerRadius: compact ? 11 : 16).stroke(tint, lineWidth: isOn ? 0 : 1.5))
         }
         .buttonStyle(.plain)
     }
@@ -134,6 +149,7 @@ private struct ToolButton: View {
     let tool: Tool
     let isActive: Bool
     let enabled: Bool
+    var compact: Bool = false
     let action: () -> Void
 
     private var emoji: String {
@@ -148,16 +164,16 @@ private struct ToolButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Text(emoji).font(.system(size: 34))
-                Text(tool.name).font(.system(size: 11, weight: .bold))
+            VStack(spacing: 1) {
+                Text(emoji).font(.system(size: compact ? 22 : 34))
+                Text(tool.name).font(.system(size: compact ? 8 : 11, weight: .bold))
                     .foregroundStyle(.primary)
             }
-            .frame(width: 70, height: 70)
+            .frame(width: compact ? 48 : 70, height: compact ? 48 : 70)
             .background(isActive ? AnyShapeStyle(Color.yellow.opacity(0.85)) : AnyShapeStyle(.white.opacity(0.7)),
-                        in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20)
-                .stroke(isActive ? Color.orange : Color.white, lineWidth: 3))
+                        in: RoundedRectangle(cornerRadius: compact ? 13 : 20))
+            .overlay(RoundedRectangle(cornerRadius: compact ? 13 : 20)
+                .stroke(isActive ? Color.orange : Color.white, lineWidth: compact ? 2 : 3))
             .scaleEffect(isActive ? 1.08 : 1)
             .opacity(enabled ? 1 : 0.35)
         }

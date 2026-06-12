@@ -62,6 +62,7 @@ final class GameScene: SKScene {
         addChild(cam)
         camera = cam
         cam.position = .zero
+        applyPortraitZoom(viewSize: view.bounds.size)
 
         scenery.build(location: state.location, night: state.isNight)
         // Scenery is authored in bottom-left design space (0…1200 × 0…750);
@@ -160,8 +161,10 @@ final class GameScene: SKScene {
     /// A tap/click at a design-space point.
     func handleTap(atDesign point: CGPoint) {
         guard let dog = playerDog else { return }
-        var target = toWorld(point)
-        target.x += cam.position.x
+        // Map through the camera: offset from screen center scales with zoom.
+        let off = toWorld(point)
+        var target = CGPoint(x: off.x * cam.xScale + cam.position.x,
+                             y: off.y * cam.yScale + cam.position.y)
 
         if let tool = selectedTool, tool.isAvailable(in: state.location) {
             if tool == .frisbee {
@@ -186,6 +189,25 @@ final class GameScene: SKScene {
     }
 
     var worldGroundY: CGFloat { toWorld(CGPoint(x: 0, y: groundY)).y }
+
+    /// The hero dog's x, for ambient dogs to keep polite distance.
+    var playerX: CGFloat { playerDog?.position.x ?? 0 }
+
+    /// On narrow portrait screens (iPhone) aspectFill crops the world to a
+    /// ~345pt slice that makes dogs look huge and crowded. Zoom the camera
+    /// out so more of the field is visible; scenery over-draws sky above and
+    /// soil below so no void shows.
+    func applyPortraitZoom(viewSize: CGSize) {
+        guard viewSize.width > 0, viewSize.height > 0 else { return }
+        let isPortrait = viewSize.height > viewSize.width
+        let zoom: CGFloat = isPortrait ? 1.35 : 1.0
+        cam.setScale(zoom)
+    }
+
+    override func didChangeSize(_ oldSize: CGSize) {
+        super.didChangeSize(oldSize)
+        if let view { applyPortraitZoom(viewSize: view.bounds.size) }
+    }
 
     /// Maps a SwiftUI tap (top-left origin, view points) to design space
     /// (bottom-left origin, 0…1200 × 0…750), accounting for .aspectFill.

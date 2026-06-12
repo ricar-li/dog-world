@@ -196,7 +196,7 @@ struct DogPainter {
 
             // Muscle masses: shoulder and thigh read softly through the coat.
             ctx.saveGState(); ctx.addPath(path); ctx.clip()
-            ctx.setFillColor(p.dark.cg(0.1))
+            ctx.setFillColor(p.dark.cg(0.13))
             ctx.fillEllipse(in: CGRect(x: right - span * 0.34, y: bottom + h * 0.16, width: span * 0.26, height: h * 0.5))
             ctx.fillEllipse(in: CGRect(x: left + span * 0.04, y: bottom + h * 0.1, width: span * 0.3, height: h * 0.55))
             ctx.setFillColor(p.light.cg(0.12))
@@ -236,7 +236,7 @@ struct DogPainter {
             furStrokes(
                 ctx, in: CGRect(x: left, y: bottom, width: W - 36, height: H - 18),
                 clip: path, angle: .pi + 0.18, seed: 17,
-                density: breed.body.furStyle == .smooth ? 70 : 130)
+                density: breed.body.furStyle == .smooth ? 105 : 170)
 
             if breed.body.furStyle == .feathered {
                 // Fringe hanging below the chest/belly line.
@@ -353,7 +353,7 @@ struct DogPainter {
             // Hairs run down the leg.
             furStrokes(
                 ctx, in: CGRect(x: 0, y: 0, width: W, height: H), clip: path,
-                angle: -.pi / 2 + 0.12, seed: rear ? 5 : 6, density: 26)
+                angle: -.pi / 2 + 0.12, seed: rear ? 5 : 6, density: 36)
 
             // Paw: forward-set oval with a toe bump.
             let pawColor = sockColor ?? p.base.cg
@@ -498,7 +498,7 @@ struct DogPainter {
             // Coat texture sweeping back from the face.
             furStrokes(
                 ctx, in: CGRect(x: 0, y: H * 0.2, width: W * 0.7, height: H * 0.75),
-                clip: skull, angle: .pi - 0.25, seed: 23, density: 55)
+                clip: skull, angle: .pi - 0.25, seed: 23, density: 75)
 
             // Head markings.
             switch breed.body.markings {

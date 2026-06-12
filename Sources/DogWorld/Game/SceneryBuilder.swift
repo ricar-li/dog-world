@@ -29,11 +29,22 @@ final class SceneryBuilder {
         dayNodes = []
         nightNodes = []
 
+        // Sky over-draws far above the design height so a zoomed-out camera
+        // (portrait iPhone) never reveals void above the world.
         skySprite = SKSpriteNode(texture: skyTexture(for: location, night: night))
-        skySprite.size = size
-        skySprite.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        skySprite.size = CGSize(width: size.width, height: size.height * 2)
+        skySprite.anchorPoint = CGPoint(x: 0.5, y: 0)
+        skySprite.position = CGPoint(x: size.width / 2, y: 0)
         skySprite.zPosition = -100
         root.addChild(skySprite)
+
+        // Soil strip below y=0 for the same reason.
+        let soil = SKSpriteNode(color: soilColor(for: location),
+                                size: CGSize(width: size.width, height: 400))
+        soil.anchorPoint = CGPoint(x: 0.5, y: 1)
+        soil.position = CGPoint(x: size.width / 2, y: 1)
+        soil.zPosition = -59
+        root.addChild(soil)
 
         switch location {
         case .home: buildHome()
@@ -66,6 +77,15 @@ final class SceneryBuilder {
     private func addDay(_ n: SKNode) { n.zPosition = -50; dayNodes.append(n); root.addChild(n) }
     private func addNight(_ n: SKNode) { n.zPosition = -49; n.alpha = 0; nightNodes.append(n); root.addChild(n) }
     private func addProp(_ n: SKNode, z: CGFloat = -40) { n.zPosition = z; root.addChild(n) }
+
+    private func soilColor(for location: Location) -> SKColor {
+        switch location {
+        case .home: SKColor(red: 0.55, green: 0.4, blue: 0.24, alpha: 1)
+        case .meadow, .village: SKColor(red: 0.32, green: 0.5, blue: 0.2, alpha: 1)
+        case .beach: SKColor(red: 0.82, green: 0.7, blue: 0.45, alpha: 1)
+        case .underseaTemple: SKColor(red: 0.1, green: 0.22, blue: 0.3, alpha: 1)
+        }
+    }
 
     // MARK: - Sky
 
