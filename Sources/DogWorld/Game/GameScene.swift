@@ -44,6 +44,15 @@ final class GameScene: SKScene {
     private let treeLayer = SKNode()
     private var standingTrees: [SKNode] = []
 
+    /// The dog house (one per location, rebuilt on demand). Tapping it with
+    /// no tool selected sends the dog inside for a nap.
+    private var dogHouse: SKNode?
+    private var isResting = false
+
+    /// Day and night swap automatically once a minute; a manual toggle
+    /// restarts the countdown.
+    private var dayNightClock: TimeInterval = 0
+
     init(state: GameState) {
         self.state = state
         super.init(size: Self.designSize)
@@ -149,6 +158,8 @@ final class GameScene: SKScene {
         state.save()
         scenery.build(location: location, night: state.isNight)
         plantTrees()
+        dogHouse?.removeFromParent()
+        dogHouse = nil
         playerDog?.setBubbleHelmet(location.isUnderwater)
         puppies.forEach { $0.setBubbleHelmet(location.isUnderwater) }
         ambient.relocate(groundY: worldGroundY, width: Self.worldSize.width)
@@ -158,6 +169,7 @@ final class GameScene: SKScene {
         state.isNight = night
         state.save()
         scenery.setNight(night, location: state.location)
+        dayNightClock = 0
     }
 
     // MARK: - Tools
@@ -202,11 +214,97 @@ final class GameScene: SKScene {
         }
     }
 
+    // MARK: - Dog house (build / rest)
+
+    /// Builds the location's dog house at the tapped spot; a previous house
+    /// poofs away first so there's always exactly one.
+    private func buildHouse(near target: CGPoint, dog: DogNode) {
+        let maxX = Self.worldSize.width / 2 - 140
+        let spot = CGPoint(x: min(max(target.x, -maxX), maxX), y: worldGroundY)
+        if let old = dogHouse {
+            dogHouse = nil
+            old.run(.sequence([
+                .group([.scale(to: 0.01, duration: 0.35), .fadeOut(withDuration: 0.35)]),
+                .removeFromParent()]))
+        }
+        tools?.buildHouse(dog: dog, at: spot) { [weak self] house in
+            self?.dogHouse = house
+        }
+    }
+
+    /// True when an untargeted tap should count as "go to the house".
+    private func tapHitsHouse(_ target: CGPoint) -> Bool {
+        guard let house = dogHouse, house.parent != nil else { return false }
+        return abs(target.x - house.position.x) < 110 &&
+               target.y < house.position.y + 200
+    }
+
+    /// The dog slips in through the doorway, naps with floating 💤 while the
+    /// puppies play around the house, then pops back out refreshed.
+    private func restInHouse(dog: DogNode) {
+        guard !isResting, let house = dogHouse else { return }
+        isResting = true
+        let doorX = house.position.x
+        dog.removeAction(forKey: "move")
+        dog.face(right: doorX >= dog.position.x)
+        dog.walk()
+        let dist = abs(doorX - dog.position.x)
+        dog.run(.sequence([
+            .move(to: CGPoint(x: doorX, y: worldGroundY), duration: TimeInterval(max(dist, 1) / 240)),
+            .run { dog.stopWalking(); SoundFactory.shared.play(.pop) },
+            .fadeOut(withDuration: 0.25),
+            .run { [weak self] in
+                self?.emitSleepZs(over: house)
+                self?.puppiesPlay(around: house)
+            },
+            .wait(forDuration: 5),
+            .fadeIn(withDuration: 0.25),
+            .run { [weak self] in
+                dog.celebrate()
+                SoundFactory.shared.play(.bark)
+                self?.emitHearts(at: dog.position)
+                self?.isResting = false
+            }]), withKey: "move")
+    }
+
+    private func emitSleepZs(over house: SKNode) {
+        for i in 0..<4 {
+            let z = SKLabelNode(text: "💤"); z.fontSize = 26
+            z.position = CGPoint(x: house.position.x + 30, y: house.position.y + 150)
+            z.zPosition = 100
+            z.alpha = 0
+            worldLayer.addChild(z)
+            z.run(.sequence([
+                .wait(forDuration: Double(i) * 1.1),
+                .fadeIn(withDuration: 0.2),
+                .group([.moveBy(x: 26, y: 60, duration: 1.4), .fadeOut(withDuration: 1.4)]),
+                .removeFromParent()]))
+        }
+    }
+
+    /// While mom naps, the litter romps in front of the house.
+    private func puppiesPlay(around house: SKNode) {
+        for (i, pup) in puppies.enumerated() {
+            let side: CGFloat = i % 2 == 0 ? 1 : -1
+            let spot = CGPoint(x: house.position.x + side * (130 + CGFloat(i) * 40),
+                               y: worldGroundY)
+            pup.face(right: spot.x >= pup.position.x)
+            pup.walk()
+            pup.run(.sequence([
+                .move(to: spot, duration: 0.6),
+                .run { pup.stopWalking(); pup.celebrate() }]))
+        }
+        if !puppies.isEmpty {
+            emitHearts(at: CGPoint(x: house.position.x, y: worldGroundY + 60))
+        }
+    }
+
     // MARK: - Input
 
     /// A tap/click at a design-space point.
     func handleTap(atDesign point: CGPoint) {
         guard let dog = playerDog else { return }
+        guard !isResting else { return }    // napping dogs stay napping
         // Map through the camera: offset from screen center scales with zoom.
         let off = toWorld(point)
         let target = CGPoint(x: off.x * cam.xScale + cam.position.x,
@@ -217,6 +315,8 @@ final class GameScene: SKScene {
                 tools?.throwFrisbee(dog: dog, to: target, groundY: worldGroundY)
             } else if tool == .axe {
                 chopTree(near: target, dog: dog)
+            } else if tool == .house {
+                buildHouse(near: target, dog: dog)
             } else {
                 tools?.perform(tool, dog: dog, near: target, location: state.location) { [weak self] gems in
                     if gems > 0 {
@@ -227,6 +327,12 @@ final class GameScene: SKScene {
             }
             // Tools are one-shot; deselect so taps move the dog again.
             selectedTool = nil
+            return
+        }
+
+        // Tapping the dog house with empty paws → go in for a nap.
+        if tapHitsHouse(target) {
+            restInHouse(dog: dog)
             return
         }
 
@@ -311,8 +417,13 @@ final class GameScene: SKScene {
             state.accumulatePlayTime(playClock)
             playClock = 0
         }
-        // The litter trails mom in a little line.
-        if let dog = playerDog {
+        // Day ↔ night flips by itself once a minute.
+        dayNightClock += dt
+        if dayNightClock >= 60 {
+            setNight(!state.isNight)    // also resets dayNightClock
+        }
+        // The litter trails mom in a little line (free to romp while she naps).
+        if let dog = playerDog, !isResting {
             var leader: DogNode = dog
             for pup in puppies {
                 let dir: CGFloat = leader.xScale >= 0 ? 1 : -1

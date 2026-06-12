@@ -26,6 +26,7 @@ final class ToolActions {
         case .sword: fight(dog: dog, at: target)
         case .potty: potty(dog: dog, at: target)
         case .frisbee: break    // handled by throwFrisbee
+        case .house: break      // routed through buildHouse(dog:at:) by the scene
         }
     }
 
@@ -114,6 +115,99 @@ final class ToolActions {
             SoundFactory.shared.play(.bark)
             log.run(.sequence([.move(to: CGPoint(x: dog.position.x, y: dog.position.y + 30), duration: 0.3),
                                .wait(forDuration: 1), .fadeOut(withDuration: 0.4), .removeFromParent()]))
+        }
+    }
+
+    // MARK: - House → build a dog house
+
+    /// The dog trots over, hammers for a bit, and a dog house grows out of
+    /// the ground. `onBuilt` hands the finished house to the scene.
+    func buildHouse(dog: DogNode, at target: CGPoint, onBuilt: @escaping (SKNode) -> Void) {
+        let houseX = target.x
+        runTo(dog, x: houseX - 95) {
+            dog.face(right: true)
+            let hammer = SKLabelNode(text: "🔨"); hammer.fontSize = 34
+            hammer.position = CGPoint(x: dog.position.x + 32, y: dog.position.y + 50)
+            hammer.zPosition = 60
+            self.worldLayer.addChild(hammer)
+
+            // The house frames up while the hammer swings.
+            let house = Self.makeDogHouse(at: CGPoint(x: houseX, y: self.groundY))
+            house.setScale(0.01)
+            self.worldLayer.addChild(house)
+            house.run(.scale(to: 1, duration: 1.6))
+
+            var swing = SKAction.sequence([
+                .rotate(toAngle: -0.9, duration: 0.16),
+                .run { SoundFactory.shared.play(.thunk)
+                       self.puffDust(at: CGPoint(x: houseX, y: self.groundY + 30)) },
+                .rotate(toAngle: 0, duration: 0.16),
+                .wait(forDuration: 0.1)])
+            swing = SKAction.repeat(swing, count: 4)
+            hammer.run(.sequence([swing, .run {
+                hammer.removeFromParent()
+                SoundFactory.shared.play(.sparkle)
+                house.run(.sequence([.scale(to: 1.06, duration: 0.12),
+                                     .scale(to: 1, duration: 0.12)]))
+                dog.celebrate()
+                onBuilt(house)
+            }]))
+        }
+    }
+
+    /// A cozy code-drawn dog house: red gable roof, cream body, dark arched
+    /// doorway with a bone over it. Sized so the hero dog fits the door.
+    static func makeDogHouse(at pos: CGPoint) -> SKNode {
+        let n = SKNode(); n.position = pos
+        n.zPosition = 44
+
+        let body = SKShapeNode(rect: CGRect(x: -80, y: 0, width: 160, height: 105), cornerRadius: 6)
+        body.fillColor = SKColor(red: 0.93, green: 0.84, blue: 0.66, alpha: 1)
+        body.strokeColor = SKColor(red: 0.62, green: 0.46, blue: 0.28, alpha: 1)
+        body.lineWidth = 3
+        n.addChild(body)
+
+        let roof = CGMutablePath()
+        roof.move(to: CGPoint(x: -98, y: 100))
+        roof.addLine(to: CGPoint(x: 0, y: 168))
+        roof.addLine(to: CGPoint(x: 98, y: 100))
+        roof.closeSubpath()
+        let roofNode = SKShapeNode(path: roof)
+        roofNode.fillColor = SKColor(red: 0.78, green: 0.25, blue: 0.22, alpha: 1)
+        roofNode.strokeColor = SKColor(red: 0.5, green: 0.15, blue: 0.13, alpha: 1)
+        roofNode.lineWidth = 3
+        n.addChild(roofNode)
+
+        let door = CGMutablePath()
+        door.move(to: CGPoint(x: -34, y: 0))
+        door.addLine(to: CGPoint(x: -34, y: 48))
+        door.addQuadCurve(to: CGPoint(x: 34, y: 48), control: CGPoint(x: 0, y: 96))
+        door.addLine(to: CGPoint(x: 34, y: 0))
+        door.closeSubpath()
+        let doorNode = SKShapeNode(path: door)
+        doorNode.fillColor = SKColor(red: 0.22, green: 0.15, blue: 0.1, alpha: 1)
+        doorNode.strokeColor = SKColor(red: 0.62, green: 0.46, blue: 0.28, alpha: 1)
+        doorNode.lineWidth = 3
+        doorNode.name = "door"
+        n.addChild(doorNode)
+
+        let bone = SKLabelNode(text: "🦴"); bone.fontSize = 20
+        bone.position = CGPoint(x: 0, y: 108)
+        n.addChild(bone)
+        return n
+    }
+
+    private func puffDust(at pos: CGPoint) {
+        for _ in 0..<2 {
+            let puff = SKLabelNode(text: "💨"); puff.fontSize = 18
+            puff.position = CGPoint(x: pos.x + .random(in: -50...50),
+                                    y: pos.y + .random(in: -20...20))
+            puff.zPosition = 58
+            worldLayer.addChild(puff)
+            puff.run(.sequence([
+                .group([.moveBy(x: .random(in: -16...16), y: 24, duration: 0.6),
+                        .fadeOut(withDuration: 0.6)]),
+                .removeFromParent()]))
         }
     }
 

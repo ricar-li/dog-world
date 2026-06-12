@@ -171,6 +171,7 @@ private struct ToolButton: View {
         case .pickaxe: "⛏️"
         case .frisbee: "🥏"
         case .potty: "🚽"
+        case .house: "🏠"
         }
     }
 

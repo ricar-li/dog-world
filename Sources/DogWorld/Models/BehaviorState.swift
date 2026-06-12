@@ -10,13 +10,14 @@ enum BehaviorState: String, Sendable {
     case fighting
     case fetching
     case potty
+    case building
 
     /// Busy behaviors play out a scripted animation and must finish before
     /// a new one starts; idle/walking can be interrupted by anything.
     var isInterruptible: Bool {
         switch self {
         case .idle, .walking: true
-        case .chopping, .mining, .fighting, .fetching, .potty: false
+        case .chopping, .mining, .fighting, .fetching, .potty, .building: false
         }
     }
 
@@ -32,6 +33,7 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
     case pickaxe
     case frisbee
     case potty
+    case house
 
     var id: String { rawValue }
 
@@ -42,6 +44,7 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
         case .pickaxe: "镐子"
         case .frisbee: "飞盘"
         case .potty: "上厕所"
+        case .house: "盖房子"
         }
     }
 
@@ -52,6 +55,7 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
         case .pickaxe: .mining
         case .frisbee: .fetching
         case .potty: .potty
+        case .house: .building
         }
     }
 
@@ -60,7 +64,7 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .axe: location.hasTrees
         case .pickaxe: location.hasRocks
-        case .sword, .frisbee, .potty: true
+        case .sword, .frisbee, .potty, .house: true
         }
     }
 }

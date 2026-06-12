@@ -12,10 +12,13 @@ A native, kid-friendly (ages 5–7) dog-world game for **macOS 27** and
 - **6 outfits**: red scarf, yellow raincoat, blue harness, crown, detective
   hat, rainbow cape. Change any time.
 - **5 locations** with day/night toggle: 家里, 草地, 村庄, 沙滩, 海底神殿
-  (the dog wears a bubble helmet underwater).
+  (the dog wears a bubble helmet underwater). Day and night also swap by
+  themselves once a minute; pressing the sun/moon button restarts the clock.
 - **Tools & behaviors**: 🪓 chop a real standing tree (they grow in each
   outdoor location and regrow ~18s after being felled), ⛏️ mine gems,
-  ⚔️ bonk a slime, 🥏 throw & fetch a frisbee, 🚽 potty (a flower grows).
+  ⚔️ bonk a slime, 🥏 throw & fetch a frisbee, 🚽 potty (a flower grows),
+  🏠 build a dog house (hammer it up anywhere; tap it later and the dog naps
+  inside with 💤 while the puppies romp out front — one house per location).
   Tools that don't fit a place are dimmed (no axe indoors, etc.).
 - **Puppies**: a HUD button births one puppy per press, up to 12; the
   litter trails the player dog and survives relaunch.
