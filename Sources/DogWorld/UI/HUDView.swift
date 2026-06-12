@@ -32,8 +32,8 @@ struct HUDView: View {
         Group {
         if compact {
             VStack(spacing: 5) {
-                HStack { locationCluster; Spacer(); gemCounter }
-                HStack { Spacer(); actionCluster }
+                HStack(alignment: .top) { locationCluster; Spacer(); actionCluster }
+                HStack { Spacer(); gemCounter }
             }
         } else {
             HStack(alignment: .top) { locationCluster; Spacer(); gemCounter; Spacer(); actionCluster }
@@ -44,7 +44,7 @@ struct HUDView: View {
     private var locationCluster: some View {
         HStack(alignment: .top) {
             // Locations
-            HStack(spacing: compact ? 4 : 8) {
+            HStack(spacing: compact ? 3 : 8) {
                 ForEach(Location.allCases) { loc in
                     RoundIconButton(
                         symbol: loc.symbol, label: loc.name,
@@ -53,7 +53,7 @@ struct HUDView: View {
                     }
                 }
             }
-            .padding(compact ? 5 : 8)
+            .padding(compact ? 4 : 8)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 14 : 22))
         }
     }
@@ -68,7 +68,7 @@ struct HUDView: View {
     }
 
     private var actionCluster: some View {
-            HStack(spacing: compact ? 4 : 8) {
+            HStack(spacing: compact ? 3 : 8) {
                 RoundIconButton(
                     symbol: state.isNight ? "moon.stars.fill" : "sun.max.fill",
                     label: state.isNight ? "夜晚" : "白天",
@@ -84,7 +84,7 @@ struct HUDView: View {
                     .opacity(state.canBirthPuppy ? 1 : 0.4)
                 RoundIconButton(symbol: "pawprint.fill", label: "换狗", isOn: false, tint: .brown, compact: compact, action: onChangeDog)
             }
-            .padding(compact ? 5 : 8)
+            .padding(compact ? 4 : 8)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 14 : 22))
     }
 
@@ -135,7 +135,7 @@ private struct RoundIconButton: View {
                 Text(label).font(.system(size: compact ? 7.5 : 10, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(width: compact ? 38 : 52, height: compact ? 38 : 52)
+            .frame(width: compact ? 35 : 52, height: compact ? 35 : 52)
             .foregroundStyle(isOn ? .white : tint)
             .background(isOn ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(.white.opacity(0.6)),
                         in: RoundedRectangle(cornerRadius: compact ? 11 : 16))
