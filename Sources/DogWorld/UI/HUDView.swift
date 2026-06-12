@@ -15,7 +15,10 @@ struct HUDView: View {
 
     @State private var activeTool: Tool?
     @Environment(\.horizontalSizeClass) private var hSize
-    private var compact: Bool { hSize == .compact }
+    @Environment(\.verticalSizeClass) private var vSize
+    /// True on any iPhone orientation (portrait: compact width; landscape:
+    /// compact height). iPad stays regular in both, keeping full-size HUD.
+    private var compact: Bool { hSize == .compact || vSize == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
