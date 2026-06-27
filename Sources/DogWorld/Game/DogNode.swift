@@ -261,6 +261,15 @@ final class DogNode: SKNode {
         }]))
     }
 
+    /// A quick downward head dip — used when eating. Only the head moves
+    /// (no body rotation), so the dog never tips over or spins.
+    func nibble() {
+        head.run(.sequence([
+            .moveBy(x: 0, y: -12, duration: 0.12),
+            .moveBy(x: 0, y: 12, duration: 0.14)]))
+        wagTail(times: 4)
+    }
+
     private func bobHead(speed: Double) {
         head.removeAction(forKey: "bob")
         let bob = SKAction.sequence([
