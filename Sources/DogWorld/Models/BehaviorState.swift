@@ -11,13 +11,15 @@ enum BehaviorState: String, Sendable {
     case fetching
     case potty
     case building
+    case planting
+    case eating
 
     /// Busy behaviors play out a scripted animation and must finish before
     /// a new one starts; idle/walking can be interrupted by anything.
     var isInterruptible: Bool {
         switch self {
         case .idle, .walking: true
-        case .chopping, .mining, .fighting, .fetching, .potty, .building: false
+        case .chopping, .mining, .fighting, .fetching, .potty, .building, .planting, .eating: false
         }
     }
 
@@ -32,6 +34,8 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
     case sword
     case pickaxe
     case frisbee
+    case plantTree
+    case feed
     case potty
     case house
 
@@ -43,6 +47,8 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
         case .sword: "宝剑"
         case .pickaxe: "镐子"
         case .frisbee: "飞盘"
+        case .plantTree: "种树"
+        case .feed: "吃饭"
         case .potty: "上厕所"
         case .house: "盖房子"
         }
@@ -54,6 +60,8 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
         case .sword: .fighting
         case .pickaxe: .mining
         case .frisbee: .fetching
+        case .plantTree: .planting
+        case .feed: .eating
         case .potty: .potty
         case .house: .building
         }
@@ -62,9 +70,9 @@ enum Tool: String, CaseIterable, Identifiable, Sendable {
     /// Whether the tool works in the given location.
     func isAvailable(in location: Location) -> Bool {
         switch self {
-        case .axe: location.hasTrees
+        case .axe, .plantTree: location.hasTrees
         case .pickaxe: location.hasRocks
-        case .sword, .frisbee, .potty, .house: true
+        case .sword, .frisbee, .feed, .potty, .house: true
         }
     }
 }

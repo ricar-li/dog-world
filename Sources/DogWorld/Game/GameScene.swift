@@ -11,6 +11,19 @@ import UIKit
 protocol GameSceneDelegate: AnyObject {
     func gemsDidChange(to total: Int)
     func puppyWasBorn()
+    func companionGrewUp()
+    func momBecameElder()
+}
+
+/// One family dog in the scene (puppy or grown adult), paired with save data.
+@MainActor
+private final class CompanionSlot {
+    let node: DogNode
+    var isAdult: Bool
+    init(node: DogNode, isAdult: Bool) {
+        self.node = node
+        self.isAdult = isAdult
+    }
 }
 
 /// The play world: fixed 1200×750 design space, scaled .aspectFill so it
@@ -22,18 +35,25 @@ final class GameScene: SKScene {
     /// The world is 4 screens wide; a camera follows the player dog.
     static let worldSize = CGSize(width: designSize.width * 4, height: designSize.height)
 
+    /// Scene-local scale multipliers on the breed base scale.
+    private static let puppyScale: CGFloat = 0.42
+    private static let adultCompanionScale: CGFloat = 0.88
+    /// Hero mom is full size; elders shrink a little (still bigger than puppies).
+    private static let elderMomScaleFactor: CGFloat = 0.82
+
     weak var gameDelegate: GameSceneDelegate?
     private let state: GameState
 
     private lazy var scenery = SceneryBuilder(size: Self.worldSize)
     private var playerDog: DogNode?
-    private var puppies: [DogNode] = []
+    private var companions: [CompanionSlot] = []
     private let ambient = AmbientDogController()
     private var tools: ToolActions?
 
     private var selectedTool: Tool?
     private var lastUpdate: TimeInterval = 0
     private var playClock: TimeInterval = 0
+    private var growthClock: TimeInterval = 0
 
     private let worldLayer = SKNode()
     private let cam = SKCameraNode()
@@ -44,10 +64,20 @@ final class GameScene: SKScene {
     private let treeLayer = SKNode()
     private var standingTrees: [SKNode] = []
 
-    /// The dog house (one per location, rebuilt on demand). Tapping it with
-    /// no tool selected sends the dog inside for a nap.
-    private var dogHouse: SKNode?
+    /// Dog houses for this location. Capacity grows with adult companions
+    /// (hero house + one per grown dog, capped). Tap a house to nap.
+    private var dogHouses: [SKNode] = []
     private var isResting = false
+    /// True while a multi-dog house-building wave is in progress.
+    private var isBuildingHouses = false
+    /// True while mom is shielding the litter from a slime / danger.
+    private(set) var isProtecting = false
+    /// True while a tool animation/script is running — blocks new move/tool taps
+    /// so kids don't stack chaotic actions. Cleared on complete or interrupt.
+    private(set) var isBusy = false
+    /// Bumped whenever family scripts are cancelled so late tool callbacks
+    /// (house done, chop regrow, etc.) don't re-lock the world.
+    private var activityGeneration = 0
 
     /// Day and night swap automatically once a minute; a manual toggle
     /// restarts the countdown.
@@ -93,17 +123,24 @@ final class GameScene: SKScene {
         ambient.populate(in: worldLayer, scene: self, excluding: state.breed?.id)
         tools = ToolActions(scene: self, worldLayer: worldLayer)
 
-        for _ in 0..<state.puppyCount { spawnOnePuppy(animated: false) }
+        for (i, rec) in state.companions.enumerated() {
+            spawnCompanion(record: rec, index: i, animated: false)
+        }
     }
 
     // MARK: - Dogs
+
+    private func momTargetScale(breed: Breed) -> CGFloat {
+        let base = CGFloat(breed.scale)
+        return state.isMomElder ? base * Self.elderMomScaleFactor : base
+    }
 
     private func spawnPlayerDog() {
         guard let breed = state.breed else { return }
         let dog = DogNode(breed: breed)
         dog.setName(state.dogName)
         dog.setOutfit(state.outfit)
-        dog.setScale(1.0 * breed.scale)
+        dog.setScale(momTargetScale(breed: breed))
         dog.setBubbleHelmet(state.location.isUnderwater)
         dog.position = CGPoint(x: 0, y: worldGroundY)
         dog.zPosition = 50
@@ -115,53 +152,224 @@ final class GameScene: SKScene {
     func birthPuppy() {
         guard state.canBirthPuppy, state.breed != nil else { return }
         state.addPuppy()
-        spawnOnePuppy(animated: true)
+        guard let rec = state.companions.last else { return }
+        spawnCompanion(record: rec, index: companions.count, animated: true)
+        gameDelegate?.puppyWasBorn()
     }
 
-    private func spawnOnePuppy(animated: Bool) {
-        guard let breed = state.breed, puppies.count < GameState.maxPuppies,
+    /// Instantly grows the oldest puppy (HUD "长大" button).
+    func growOldestPuppy() {
+        // Wake the family first so a nap never leaves a grown pup invisible
+        // with input still locked.
+        if isResting { interruptFamilyActivity() }
+        guard let idx = state.growOldestPuppy(), idx < companions.count else { return }
+        animateGrowth(at: idx)
+    }
+
+    /// Instantly ages the hero mom (HUD "变老" button) — she shrinks a little.
+    func ageMomNow() {
+        if isResting { interruptFamilyActivity() }
+        guard state.makeMomElder() else { return }
+        animateMomAging()
+    }
+
+    private func companionTargetScale(isAdult: Bool, breed: Breed) -> CGFloat {
+        (isAdult ? Self.adultCompanionScale : Self.puppyScale) * breed.scale
+    }
+
+    private func spawnCompanion(record: CompanionRecord, index: Int, animated: Bool) {
+        guard let breed = state.breed, companions.count < GameState.maxPuppies,
               let mom = playerDog else { return }
-        let j = puppies.count
-        let pup = DogNode(breed: breed)
-        pup.hideName()
-        pup.setScale(0.42 * breed.scale)
-        pup.setBubbleHelmet(state.location.isUnderwater)
-        pup.position = CGPoint(x: mom.position.x - 70 - CGFloat(j) * 55,
-                               y: worldGroundY - CGFloat(j % 2) * 14)
-        pup.zPosition = 49 - CGFloat(j)
-        worldLayer.addChild(pup)
-        puppies.append(pup)
+        let dog = DogNode(breed: breed)
+        dog.hideName()
+        let targetScale = companionTargetScale(isAdult: record.isAdult, breed: breed)
+        dog.setScale(targetScale)
+        dog.standUpright()
+        dog.setBubbleHelmet(state.location.isUnderwater)
+        dog.position = CGPoint(x: mom.position.x - 70 - CGFloat(index) * 55,
+                               y: worldGroundY - CGFloat(index % 2) * 14)
+        dog.zPosition = 49 - CGFloat(index)
+        worldLayer.addChild(dog)
+        companions.append(CompanionSlot(node: dog, isAdult: record.isAdult))
         if animated {
-            pup.setScale(0.01)
-            pup.run(.sequence([
-                .scale(to: 0.42 * breed.scale, duration: 0.6),
-                .run { pup.celebrate() }]))
-            emitHearts(at: pup.position)
+            dog.setScale(0.01)
+            dog.run(.sequence([
+                .scale(to: targetScale, duration: 0.6),
+                .run {
+                    dog.setScaleMagnitude(targetScale)
+                    dog.celebrate()
+                    dog.standUpright()
+                }]))
+            emitHearts(at: dog.position)
             SoundFactory.shared.play(.happy)
         }
     }
 
+    private func animateGrowth(at index: Int) {
+        guard index < companions.count, let breed = state.breed else { return }
+        let slot = companions[index]
+        slot.isAdult = true
+        let target = companionTargetScale(isAdult: true, breed: breed)
+        let dog = slot.node
+        // Waking up / interrupted sleep must not leave a grown dog invisible.
+        dog.removeAction(forKey: "grow")
+        dog.removeAction(forKey: "sleep")
+        dog.removeAction(forKey: "trail")
+        dog.alpha = 1
+        dog.standUpright()
+        // scale(to:) forces both axes positive; re-apply facing afterwards.
+        dog.run(.sequence([
+            .group([
+                .scale(to: target, duration: 0.85),
+                .sequence([
+                    .moveBy(x: 0, y: 28, duration: 0.35),
+                    .moveBy(x: 0, y: -28, duration: 0.35),
+                ]),
+            ]),
+            .run {
+                dog.setScaleMagnitude(target)
+                dog.standUpright()
+                dog.celebrate()
+                SoundFactory.shared.play(.happy)
+            },
+        ]), withKey: "grow")
+        emitHearts(at: dog.position)
+        let label = SKLabelNode(text: "长大啦！🏠")
+        label.fontName = "Arial Rounded MT Bold"
+        label.fontSize = 22
+        label.fontColor = SKColor(red: 0.95, green: 0.45, blue: 0.2, alpha: 1)
+        label.position = CGPoint(x: dog.position.x, y: dog.position.y + 90)
+        label.zPosition = 120
+        worldLayer.addChild(label)
+        label.run(.sequence([
+            .group([.moveBy(x: 0, y: 40, duration: 1.4), .fadeOut(withDuration: 1.4)]),
+            .removeFromParent()]))
+        gameDelegate?.companionGrewUp()
+    }
+
+    private func animateMomAging() {
+        guard let mom = playerDog, let breed = state.breed else { return }
+        let target = momTargetScale(breed: breed)
+        mom.removeAction(forKey: "age")
+        mom.removeAction(forKey: "move")
+        mom.alpha = 1
+        mom.standUpright()
+        mom.run(.sequence([
+            .group([
+                .scale(to: target, duration: 1.0),
+                .sequence([
+                    .moveBy(x: 0, y: 16, duration: 0.4),
+                    .moveBy(x: 0, y: -16, duration: 0.4),
+                ]),
+            ]),
+            .run {
+                mom.setScaleMagnitude(target)
+                mom.standUpright()
+                mom.celebrate()
+                SoundFactory.shared.play(.happy)
+            },
+        ]), withKey: "age")
+        emitHearts(at: mom.position)
+        let label = SKLabelNode(text: "妈妈变老啦 ✨")
+        label.fontName = "Arial Rounded MT Bold"
+        label.fontSize = 22
+        label.fontColor = SKColor(red: 0.55, green: 0.4, blue: 0.75, alpha: 1)
+        label.position = CGPoint(x: mom.position.x, y: mom.position.y + 100)
+        label.zPosition = 120
+        worldLayer.addChild(label)
+        label.run(.sequence([
+            .group([.moveBy(x: 0, y: 40, duration: 1.4), .fadeOut(withDuration: 1.4)]),
+            .removeFromParent()]))
+        gameDelegate?.momBecameElder()
+    }
+
+    /// Cancel nap / build / protect / tool scripts so location changes, outfit
+    /// reloads, and tap-to-wake never leave dogs invisible or input locked.
+    private func interruptFamilyActivity() {
+        activityGeneration += 1
+        removeAction(forKey: "protectTimeout")
+        removeAction(forKey: "busyTimeout")
+        isResting = false
+        isBuildingHouses = false
+        isProtecting = false
+        isBusy = false
+
+        // Drop temporary tool props (axe, hammer, slime, food, frisbee…).
+        tools?.cancelAllProps()
+        worldLayer.enumerateChildNodes(withName: "//toolProp") { node, _ in
+            node.removeFromParent()
+        }
+
+        func resetDog(_ dog: DogNode, groundY: CGFloat) {
+            for key in ["move", "sleep", "trail", "fetch", "protect", "watch",
+                        "grow", "age", "cower", "play"] {
+                dog.removeAction(forKey: key)
+            }
+            dog.enumerateChildNodes(withName: "carriedProp") { node, _ in
+                node.removeFromParent()
+            }
+            dog.enumerateChildNodes(withName: "toolProp") { node, _ in
+                node.removeFromParent()
+            }
+            dog.childNode(withName: "momShield")?.removeFromParent()
+            dog.alpha = 1
+            dog.position.y = groundY
+            dog.standUpright()
+            dog.stopWalking()
+        }
+
+        if let mom = playerDog {
+            resetDog(mom, groundY: worldGroundY)
+        }
+        for (i, slot) in companions.enumerated() {
+            resetDog(slot.node, groundY: worldGroundY - CGFloat(i % 2) * 14)
+        }
+    }
+
+    /// Marks the world busy for a tool script. Safety timeout clears the flag
+    /// if a completion callback never fires (interrupted props, etc.).
+    func beginBusy(timeout: TimeInterval = 6) {
+        isBusy = true
+        removeAction(forKey: "busyTimeout")
+        let gen = activityGeneration
+        run(.sequence([
+            .wait(forDuration: timeout),
+            .run { [weak self] in
+                guard let self, self.activityGeneration == gen else { return }
+                self.isBusy = false
+            },
+        ]), withKey: "busyTimeout")
+    }
+
+    func endBusy() {
+        removeAction(forKey: "busyTimeout")
+        isBusy = false
+    }
+
     func reloadDog() {
+        interruptFamilyActivity()
         playerDog?.removeFromParent()
         playerDog = nil
-        puppies.forEach { $0.removeFromParent() }
-        puppies = []
+        companions.forEach { $0.node.removeFromParent() }
+        companions = []
         spawnPlayerDog()
-        for _ in 0..<state.puppyCount { spawnOnePuppy(animated: false) }
+        for (i, rec) in state.companions.enumerated() {
+            spawnCompanion(record: rec, index: i, animated: false)
+        }
         ambient.repopulate(excluding: state.breed?.id)
     }
 
     // MARK: - Location / day-night
 
     func changeLocation(_ location: Location) {
+        interruptFamilyActivity()
         state.location = location
         state.save()
         scenery.build(location: location, night: state.isNight)
         plantTrees()
-        dogHouse?.removeFromParent()
-        dogHouse = nil
+        clearHouses()
         playerDog?.setBubbleHelmet(location.isUnderwater)
-        puppies.forEach { $0.setBubbleHelmet(location.isUnderwater) }
+        companions.forEach { $0.node.setBubbleHelmet(location.isUnderwater) }
         ambient.relocate(groundY: worldGroundY, width: Self.worldSize.width)
     }
 
@@ -204,99 +412,373 @@ final class GameScene: SKScene {
     }
 
     private func chopTree(near target: CGPoint, dog: DogNode) {
-        guard let tree = nearestStandingTree(toX: target.x) else { return }
+        guard let tree = nearestStandingTree(toX: target.x) else {
+            endBusy()
+            return
+        }
         standingTrees.removeAll { $0 === tree }
-        tools?.chop(dog: dog, tree: tree) { [weak self] pos in
+        tools?.chop(dog: dog, tree: tree, onFelled: { [weak self] pos in
             // Regrow on the layer so a location change cancels it.
             self?.treeLayer.run(.sequence([
                 .wait(forDuration: 18),
                 .run { self?.plantTree(at: pos) }]))
-        }
+        }, onDone: { [weak self] in
+            self?.endBusy()
+        })
+    }
+
+    /// The dog plants a brand-new tree at the tapped spot; it joins the
+    /// chopable set so the axe can fell it later.
+    private func plantSapling(near target: CGPoint, dog: DogNode) {
+        let maxX = Self.worldSize.width / 2 - 80
+        let x = min(max(target.x, -maxX), maxX)
+        tools?.plantSapling(dog: dog, at: CGPoint(x: x, y: worldGroundY), onPlanted: { [weak self] pos in
+            self?.plantTree(at: pos)
+        }, onDone: { [weak self] in
+            self?.endBusy()
+        })
+    }
+
+    /// Family dogs (puppies + adults) as plain nodes, for tool helpers.
+    private var companionNodes: [DogNode] { companions.map(\.node) }
+
+    /// Babies only — always stay glued to mom (never trail ambient dogs or siblings).
+    private var babySlots: [CompanionSlot] { companions.filter { !$0.isAdult } }
+    private var adultSlots: [CompanionSlot] { companions.filter(\.isAdult) }
+
+    /// Grown dogs (or mom) fetch the frisbee — babies never leave mom's side.
+    private func nearestFetcher(toX x: CGFloat) -> DogNode? {
+        let adults = adultSlots.map(\.node)
+        guard !adults.isEmpty else { return nil }
+        return adults.min { abs($0.position.x - x) < abs($1.position.x - x) }
     }
 
     // MARK: - Dog house (build / rest)
 
-    /// Builds the location's dog house at the tapped spot; a previous house
-    /// poofs away first so there's always exactly one.
-    private func buildHouse(near target: CGPoint, dog: DogNode) {
-        let maxX = Self.worldSize.width / 2 - 140
-        let spot = CGPoint(x: min(max(target.x, -maxX), maxX), y: worldGroundY)
-        if let old = dogHouse {
-            dogHouse = nil
+    private func clearHouses() {
+        dogHouses.forEach { $0.removeFromParent() }
+        dogHouses = []
+        isBuildingHouses = false
+    }
+
+    private func registerHouse(_ house: SKNode) {
+        dogHouses.append(house)
+        // Drop the oldest houses if we somehow overshot capacity.
+        while dogHouses.count > state.houseCapacity {
+            let old = dogHouses.removeFirst()
             old.run(.sequence([
-                .group([.scale(to: 0.01, duration: 0.35), .fadeOut(withDuration: 0.35)]),
+                .group([.scale(to: 0.01, duration: 0.3), .fadeOut(withDuration: 0.3)]),
                 .removeFromParent()]))
         }
-        tools?.buildHouse(dog: dog, at: spot) { [weak self] house in
-            self?.dogHouse = house
+    }
+
+    /// Hero builds at the tap; each grown adult then builds another house
+    /// nearby until the location's capacity is filled.
+    private func buildHouse(near target: CGPoint, dog: DogNode) {
+        guard !isBuildingHouses else {
+            endBusy()
+            return
         }
+        isBuildingHouses = true
+        // House waves can run longer than a single tool script.
+        beginBusy(timeout: 20)
+        let gen = activityGeneration
+        let maxX = Self.worldSize.width / 2 - 140
+        let baseX = min(max(target.x, -maxX), maxX)
+
+        // Queue of (builder, x). Hero first, then each free adult.
+        var jobs: [(DogNode, CGFloat)] = [(dog, baseX)]
+        let adults = companions.filter { $0.isAdult }.map(\.node)
+        for (i, adult) in adults.enumerated() {
+            if jobs.count >= state.houseCapacity { break }
+            if adult.action(forKey: "fetch") != nil || adult.action(forKey: "grow") != nil { continue }
+            let side: CGFloat = i % 2 == 0 ? 1 : -1
+            let offset = 220 + CGFloat(i) * 200
+            let x = min(max(baseX + side * offset, -maxX), maxX)
+            jobs.append((adult, x))
+        }
+
+        // If capacity is full already, free slots by removing the oldest houses
+        // so the family can keep building new ones (kids expect "再盖一座").
+        let needed = jobs.count
+        while dogHouses.count + needed > state.houseCapacity, !dogHouses.isEmpty {
+            let old = dogHouses.removeFirst()
+            old.run(.sequence([
+                .group([.scale(to: 0.01, duration: 0.3), .fadeOut(withDuration: 0.3)]),
+                .removeFromParent()]))
+        }
+
+        runHouseJobs(jobs, index: 0, generation: gen)
+    }
+
+    private func runHouseJobs(_ jobs: [(DogNode, CGFloat)], index: Int, generation: Int) {
+        guard generation == activityGeneration else {
+            isBuildingHouses = false
+            endBusy()
+            return
+        }
+        guard index < jobs.count else {
+            isBuildingHouses = false
+            endBusy()
+            return
+        }
+        let (builder, x) = jobs[index]
+        let spot = CGPoint(x: x, y: worldGroundY)
+        tools?.buildHouse(dog: builder, at: spot, onBuilt: { [weak self] house in
+            guard let self else { return }
+            // Location/outfit interrupt invalidates this build wave.
+            guard generation == self.activityGeneration else {
+                house.removeFromParent()
+                self.isBuildingHouses = false
+                self.endBusy()
+                return
+            }
+            self.registerHouse(house)
+            // Stagger the next builder slightly so hammers don't pile up.
+            self.run(.sequence([
+                .wait(forDuration: 0.25),
+                .run { self.runHouseJobs(jobs, index: index + 1, generation: generation) }]))
+        }, onDone: { [weak self] in
+            // Keep busy until the whole wave finishes (endBusy in runHouseJobs tail).
+            guard let self else { return }
+            if index + 1 >= jobs.count {
+                self.endBusy()
+            }
+        })
     }
 
     /// True when an untargeted tap should count as "go to the house".
     private func tapHitsHouse(_ target: CGPoint) -> Bool {
-        guard let house = dogHouse, house.parent != nil else { return false }
-        return abs(target.x - house.position.x) < 110 &&
-               target.y < house.position.y + 200
+        nearestHouse(to: target) != nil
     }
 
-    /// The dog slips in through the doorway, naps with floating 💤 while the
-    /// puppies play around the house, then pops back out refreshed.
+    private func nearestHouse(to target: CGPoint) -> SKNode? {
+        dogHouses
+            .filter { $0.parent != nil }
+            .filter {
+                abs(target.x - $0.position.x) < 110 &&
+                target.y < $0.position.y + 200
+            }
+            .min { abs($0.position.x - target.x) < abs($1.position.x - target.x) }
+    }
+
+    /// Mom slips into the doorway; **puppies pile in and sleep with her**.
+    /// Grown dogs stay outside and keep watch / romp — they don't wake the babies.
     private func restInHouse(dog: DogNode) {
-        guard !isResting, let house = dogHouse else { return }
+        guard !isResting, let house = nearestHouse(to: dog.position) ?? dogHouses.last
+        else { return }
         isResting = true
         let doorX = house.position.x
         dog.removeAction(forKey: "move")
         dog.face(right: doorX >= dog.position.x)
         dog.walk()
         let dist = abs(doorX - dog.position.x)
+        // Babies trot to the door with mom and vanish into the house together.
+        tuckBabiesIntoHouse(doorX: doorX)
+        // Adults keep a quiet watch out front (never pull babies away).
+        adultsKeepWatch(around: house)
+
         dog.run(.sequence([
             .move(to: CGPoint(x: doorX, y: worldGroundY), duration: TimeInterval(max(dist, 1) / 240)),
             .run { dog.stopWalking(); SoundFactory.shared.play(.pop) },
             .fadeOut(withDuration: 0.25),
             .run { [weak self] in
-                self?.emitSleepZs(over: house)
-                self?.puppiesPlay(around: house)
+                self?.emitSleepZs(over: house, withPuppies: true)
             },
-            .wait(forDuration: 5),
+            // Slightly shorter nap; kids can also tap anywhere to wake early.
+            .wait(forDuration: 3.5),
             .fadeIn(withDuration: 0.25),
             .run { [weak self] in
+                guard let self, self.isResting else { return }
                 dog.celebrate()
                 SoundFactory.shared.play(.bark)
-                self?.emitHearts(at: dog.position)
-                self?.isResting = false
+                self.emitHearts(at: dog.position)
+                self.wakeBabiesWithMom(near: dog.position)
+                self.isResting = false
             }]), withKey: "move")
     }
 
-    private func emitSleepZs(over house: SKNode) {
-        for i in 0..<4 {
-            let z = SKLabelNode(text: "💤"); z.fontSize = 26
-            z.position = CGPoint(x: house.position.x + 30, y: house.position.y + 150)
+    /// Puppies run only to mom's door and sleep inside — never wander to other dogs.
+    private func tuckBabiesIntoHouse(doorX: CGFloat) {
+        for (i, slot) in babySlots.enumerated() {
+            let pup = slot.node
+            pup.removeAction(forKey: "fetch")
+            pup.removeAction(forKey: "trail")
+            pup.removeAction(forKey: "protect")
+            pup.face(right: doorX >= pup.position.x)
+            pup.walk()
+            let stagger = 0.08 * Double(i)
+            let dist = max(abs(doorX - pup.position.x), 1)
+            pup.run(.sequence([
+                .wait(forDuration: stagger),
+                .move(to: CGPoint(x: doorX + CGFloat(i % 2 == 0 ? -8 : 8), y: worldGroundY),
+                      duration: TimeInterval(dist / 220)),
+                .run { pup.stopWalking(); SoundFactory.shared.play(.pop) },
+                .fadeOut(withDuration: 0.22),
+            ]), withKey: "sleep")
+        }
+    }
+
+    private func wakeBabiesWithMom(near momPos: CGPoint) {
+        for (i, slot) in babySlots.enumerated() {
+            let pup = slot.node
+            pup.removeAction(forKey: "sleep")
+            pup.removeAction(forKey: "trail")
+            // Pop out beside mom, still tightly clustered.
+            let side: CGFloat = i % 2 == 0 ? -1 : 1
+            pup.position = CGPoint(
+                x: momPos.x + side * (36 + CGFloat(i) * 22),
+                y: worldGroundY)
+            pup.alpha = 0
+            pup.standUpright()
+            pup.run(.sequence([
+                .fadeIn(withDuration: 0.25),
+                .run { pup.celebrate(); pup.standUpright() },
+            ]))
+        }
+        // Adults drop the "watch" lock so they resume trailing mom.
+        for slot in adultSlots {
+            slot.node.removeAction(forKey: "watch")
+            slot.node.standUpright()
+        }
+    }
+
+    private func emitSleepZs(over house: SKNode, withPuppies: Bool) {
+        let count = withPuppies ? 5 : 4
+        for i in 0..<count {
+            let z = SKLabelNode(text: i == 0 && withPuppies && !babySlots.isEmpty ? "🐶💤" : "💤")
+            z.fontSize = i == 0 ? 24 : 26
+            z.position = CGPoint(
+                x: house.position.x + 20 + CGFloat(i) * 8,
+                y: house.position.y + 150)
             z.zPosition = 100
             z.alpha = 0
             worldLayer.addChild(z)
             z.run(.sequence([
-                .wait(forDuration: Double(i) * 1.1),
+                .wait(forDuration: Double(i) * 0.9),
                 .fadeIn(withDuration: 0.2),
                 .group([.moveBy(x: 26, y: 60, duration: 1.4), .fadeOut(withDuration: 1.4)]),
                 .removeFromParent()]))
         }
     }
 
-    /// While mom naps, the litter romps in front of the house.
-    private func puppiesPlay(around house: SKNode) {
-        for (i, pup) in puppies.enumerated() {
+    /// Grown dogs only — quiet watch / soft romp outside while mom+babies sleep.
+    private func adultsKeepWatch(around house: SKNode) {
+        for (i, slot) in adultSlots.enumerated() {
+            let dog = slot.node
             let side: CGFloat = i % 2 == 0 ? 1 : -1
-            let spot = CGPoint(x: house.position.x + side * (130 + CGFloat(i) * 40),
+            let spot = CGPoint(x: house.position.x + side * (150 + CGFloat(i) * 40),
                                y: worldGroundY)
-            pup.face(right: spot.x >= pup.position.x)
-            pup.walk()
-            pup.run(.sequence([
-                .move(to: spot, duration: 0.6),
-                .run { pup.stopWalking(); pup.celebrate() }]))
+            dog.face(right: spot.x >= dog.position.x)
+            dog.walk()
+            dog.run(.sequence([
+                .move(to: spot, duration: 0.55),
+                .run { dog.stopWalking(); dog.standUpright() },
+            ]), withKey: "watch")
         }
-        if !puppies.isEmpty {
+        if !adultSlots.isEmpty {
             emitHearts(at: CGPoint(x: house.position.x, y: worldGroundY + 60))
         }
+    }
+
+    // MARK: - Mom protects puppies
+
+    /// Called when a slime (or other danger) appears. Babies hide *behind*
+    /// mom only — never run toward ambient dogs or the threat.
+    func beginMomProtection(dangerX: CGFloat) {
+        guard let mom = playerDog else { return }
+        isProtecting = true
+        // Face the danger; stand between it and the litter.
+        mom.face(right: dangerX >= mom.position.x)
+        mom.protectStance()
+        SoundFactory.shared.play(.bark)
+
+        // Soft shield bubble over mom.
+        mom.childNode(withName: "momShield")?.removeFromParent()
+        let shield = SKShapeNode(circleOfRadius: 52)
+        shield.name = "momShield"
+        shield.strokeColor = SKColor(red: 0.45, green: 0.75, blue: 1, alpha: 0.85)
+        shield.lineWidth = 3
+        shield.fillColor = SKColor(red: 0.55, green: 0.85, blue: 1, alpha: 0.18)
+        shield.zPosition = 25
+        shield.position = CGPoint(x: 0, y: 40)
+        mom.addChild(shield)
+        shield.run(.sequence([
+            .group([
+                .scale(to: 1.15, duration: 0.2),
+                .fadeAlpha(to: 0.9, duration: 0.2),
+            ]),
+            .scale(to: 1.0, duration: 0.25),
+            .wait(forDuration: 2.2),
+            .fadeOut(withDuration: 0.35),
+            .removeFromParent(),
+        ]))
+
+        // "妈妈保护你" floating label.
+        let label = SKLabelNode(text: "🛡️ 妈妈保护你")
+        label.fontName = "Arial Rounded MT Bold"
+        label.fontSize = 20
+        label.fontColor = SKColor(red: 0.2, green: 0.45, blue: 0.9, alpha: 1)
+        label.position = CGPoint(x: mom.position.x, y: mom.position.y + 110)
+        label.zPosition = 130
+        worldLayer.addChild(label)
+        label.run(.sequence([
+            .group([.moveBy(x: 0, y: 36, duration: 1.6), .fadeOut(withDuration: 1.6)]),
+            .removeFromParent()]))
+
+        // Babies scramble *behind* mom (opposite side of danger).
+        let dangerRight = dangerX >= mom.position.x
+        let behindDir: CGFloat = dangerRight ? -1 : 1
+        for (i, slot) in babySlots.enumerated() {
+            let pup = slot.node
+            pup.removeAction(forKey: "fetch")
+            pup.removeAction(forKey: "trail")
+            pup.removeAction(forKey: "sleep")
+            let hideX = mom.position.x + behindDir * (48 + CGFloat(i) * 28)
+            pup.face(right: dangerRight)   // peek toward threat from safety
+            pup.walk()
+            pup.run(.sequence([
+                .moveTo(x: hideX, duration: 0.28),
+                .run {
+                    pup.stopWalking()
+                    pup.standUpright()
+                    pup.cower()
+                },
+            ]), withKey: "protect")
+        }
+
+        // Grown siblings form a loose second line with mom (optional backup).
+        for (i, slot) in adultSlots.enumerated() {
+            let adult = slot.node
+            if adult.action(forKey: "fetch") != nil { continue }
+            let guardX = mom.position.x + (dangerRight ? 1 : -1) * (40 + CGFloat(i) * 30)
+            adult.face(right: dangerRight)
+            adult.walk()
+            adult.run(.sequence([
+                .moveTo(x: guardX, duration: 0.35),
+                .run { adult.stopWalking(); adult.standUpright(); adult.wagTail(times: 2) },
+            ]), withKey: "protect")
+        }
+
+        emitHearts(at: CGPoint(x: mom.position.x, y: mom.position.y + 70))
+        // Schedule clear if fight forgets to call end.
+        run(.sequence([
+            .wait(forDuration: 3.5),
+            .run { [weak self] in self?.endMomProtection() },
+        ]), withKey: "protectTimeout")
+    }
+
+    func endMomProtection() {
+        removeAction(forKey: "protectTimeout")
+        isProtecting = false
+        playerDog?.childNode(withName: "momShield")?.removeFromParent()
+        for slot in companions {
+            let dog = slot.node
+            dog.removeAction(forKey: "cower")
+            dog.removeAction(forKey: "protect")
+            dog.standUpright()
+        }
+        playerDog?.standUpright()
     }
 
     // MARK: - Input
@@ -304,26 +786,60 @@ final class GameScene: SKScene {
     /// A tap/click at a design-space point.
     func handleTap(atDesign point: CGPoint) {
         guard let dog = playerDog else { return }
-        guard !isResting else { return }    // napping dogs stay napping
+
+        // Tap-to-wake: cancel nap / scripts and restore the pack.
+        if isResting {
+            interruptFamilyActivity()
+            SoundFactory.shared.play(.bark)
+            dog.celebrate()
+            return
+        }
+
+        // While a tool script runs, ignore new taps (avoids stacked chaos).
+        if isBusy || isBuildingHouses || isProtecting {
+            return
+        }
+
         // Map through the camera: offset from screen center scales with zoom.
         let off = toWorld(point)
         let target = CGPoint(x: off.x * cam.xScale + cam.position.x,
                              y: off.y * cam.yScale + cam.position.y)
 
         if let tool = selectedTool, tool.isAvailable(in: state.location) {
+            beginBusy()
             if tool == .frisbee {
-                tools?.throwFrisbee(dog: dog, to: target, groundY: worldGroundY)
+                // Grown dogs (or mom) fetch — babies never leave mom's side.
+                let fetcher = nearestFetcher(toX: target.x) ?? dog
+                tools?.throwFrisbee(thrower: dog, fetcher: fetcher, to: target,
+                                    groundY: worldGroundY, homeX: dog.position.x) { [weak self] in
+                    self?.endBusy()
+                }
             } else if tool == .axe {
                 chopTree(near: target, dog: dog)
+            } else if tool == .plantTree {
+                plantSapling(near: target, dog: dog)
+            } else if tool == .feed {
+                // Adults may share a bite; babies only nibble right beside mom.
+                tools?.feed(dog: dog, helpers: adultSlots.map(\.node), at: target) { [weak self] in
+                    self?.endBusy()
+                }
             } else if tool == .house {
                 buildHouse(near: target, dog: dog)
+            } else if tool == .sword {
+                // Mom fights the slime while shielding her puppies.
+                tools?.perform(tool, dog: dog, near: target, location: state.location,
+                               reward: { _ in },
+                               onDone: { [weak self] in self?.endBusy() })
             } else {
-                tools?.perform(tool, dog: dog, near: target, location: state.location) { [weak self] gems in
+                tools?.perform(tool, dog: dog, near: target, location: state.location,
+                               reward: { [weak self] gems in
                     if gems > 0 {
                         self?.state.addGems(gems)
                         self?.gameDelegate?.gemsDidChange(to: self?.state.gems ?? 0)
                     }
-                }
+                }, onDone: { [weak self] in
+                    self?.endBusy()
+                })
             }
             // Tools are one-shot; deselect so taps move the dog again.
             selectedTool = nil
@@ -379,14 +895,21 @@ final class GameScene: SKScene {
 
     private func moveDog(_ dog: DogNode, to point: CGPoint) {
         dog.removeAction(forKey: "move")
-        dog.face(right: point.x >= dog.position.x)
+        // Always walk along the ground line — straight, never crooked, and the
+        // body never tilts or spins. Only the x-target matters.
+        let destX = point.x
+        dog.standUpright()
+        dog.face(right: destX >= dog.position.x)
         dog.walk()
         SoundFactory.shared.play(.bark)
-        let dist = hypot(point.x - dog.position.x, point.y - dog.position.y)
+        let dist = abs(destX - dog.position.x)
         let speed: CGFloat = 240
-        let move = SKAction.move(to: point, duration: TimeInterval(dist / speed))
+        let move = SKAction.moveTo(x: destX, duration: TimeInterval(dist / speed))
         move.timingMode = .easeInEaseOut
-        dog.run(.sequence([move, .run { dog.stopWalking() }]), withKey: "move")
+        dog.run(.sequence([
+            move,
+            .run { dog.stopWalking(); dog.standUpright() },
+        ]), withKey: "move")
     }
 
     // MARK: - Effects
@@ -417,24 +940,89 @@ final class GameScene: SKScene {
             state.accumulatePlayTime(playClock)
             playClock = 0
         }
+        // Puppies grow into house-building adults; mom ages into a smaller elder.
+        // Skip animations while napping/building so we never cancel those scripts
+        // mid-way and leave isResting / isBuildingHouses stuck.
+        growthClock += dt
+        if growthClock >= 0.5 {
+            let step = growthClock
+            growthClock = 0
+            if !isResting && !isBuildingHouses {
+                let grown = state.ageCompanions(by: step)
+                for idx in grown where idx < companions.count {
+                    animateGrowth(at: idx)
+                }
+                if state.ageMom(by: step) {
+                    animateMomAging()
+                }
+            }
+        }
         // Day ↔ night flips by itself once a minute.
         dayNightClock += dt
         if dayNightClock >= 60 {
             setNight(!state.isNight)    // also resets dayNightClock
         }
-        // The litter trails mom in a little line (free to romp while she naps).
-        if let dog = playerDog, !isResting {
-            var leader: DogNode = dog
-            for pup in puppies {
-                let dir: CGFloat = leader.xScale >= 0 ? 1 : -1
-                let follow = CGPoint(x: leader.position.x - 62 * dir, y: leader.position.y)
-                let d = hypot(follow.x - pup.position.x, follow.y - pup.position.y)
-                if d > 80 {
-                    pup.face(right: follow.x >= pup.position.x)
-                    pup.walk()
-                    pup.run(.move(to: follow, duration: 0.5)) { pup.stopWalking() }
+        // Family trails **mom only** (never ambient dogs, never a sibling chain).
+        // Babies glue tight; grown adults still stick close behind mom.
+        // During danger, babies stay in their hide spots behind mom (protect key).
+        if let mom = playerDog, !isResting, !isBuildingHouses,
+           mom.action(forKey: "age") == nil {
+            let momDir: CGFloat = mom.xScale >= 0 ? 1 : -1
+            var babyIndex = 0
+            var adultIndex = 0
+            for slot in companions {
+                let pup = slot.node
+                // Busy dogs are left alone.
+                if pup.action(forKey: "fetch") != nil { continue }
+                if pup.action(forKey: "grow") != nil { continue }
+                if pup.action(forKey: "move") != nil { continue }
+                if pup.action(forKey: "sleep") != nil { continue }
+                if pup.action(forKey: "protect") != nil { continue }
+                if pup.action(forKey: "watch") != nil { continue }
+                // Let the current trail finish so we don't restart every frame.
+                if pup.action(forKey: "trail") != nil { continue }
+
+                if isProtecting, !slot.isAdult {
+                    // Keep re-snapping babies behind mom while danger is active.
+                    let bi = babyIndex
+                    babyIndex += 1
+                    let behind = mom.position.x - momDir * (48 + CGFloat(bi) * 28)
+                    if abs(pup.position.x - behind) > 20 {
+                        pup.position.x += (behind - pup.position.x) * 0.25
+                    }
+                    continue
                 }
-                leader = pup
+
+                // Always target mom — grown pups still follow, just a step further.
+                let spacing: CGFloat
+                let followGap: CGFloat
+                let trailDur: TimeInterval
+                if slot.isAdult {
+                    // Keep adults in the pack with mom (not a far loose orbit).
+                    spacing = 58 + CGFloat(adultIndex % 3) * 16
+                    followGap = 68
+                    trailDur = 0.42
+                    adultIndex += 1
+                } else {
+                    spacing = 38 + CGFloat(babyIndex) * 24
+                    followGap = 50
+                    trailDur = 0.35
+                    babyIndex += 1
+                }
+                let followX = mom.position.x - momDir * spacing
+                if abs(pup.position.x - followX) > followGap {
+                    pup.face(right: followX >= pup.position.x)
+                    pup.walk()
+                    let trail = SKAction.moveTo(x: followX, duration: trailDur)
+                    trail.timingMode = .easeInEaseOut
+                    pup.run(.sequence([
+                        trail,
+                        .run {
+                            pup.stopWalking()
+                            pup.standUpright()
+                        },
+                    ]), withKey: "trail")
+                }
             }
         }
         ambient.update(currentTime)
@@ -457,18 +1045,20 @@ final class GameScene: SKScene {
     }
     override func keyDown(with event: NSEvent) {
         guard let dog = playerDog else { return }
-        let step: CGFloat = 120
-        var target = dog.position
-        switch event.keyCode {
-        case 123: target.x -= step      // left
-        case 124: target.x += step      // right
-        case 125: target.y -= step / 2  // down
-        case 126: target.y += step / 2  // up
-        default: return
+        if isResting {
+            interruptFamilyActivity()
+            SoundFactory.shared.play(.bark)
+            return
         }
-        moveDog(dog, to: CGPoint(
-            x: target.x,
-            y: min(max(target.y, worldGroundY - 150), worldGroundY)))
+        guard !isBusy, !isBuildingHouses, !isProtecting else { return }
+        let step: CGFloat = 120
+        var targetX = dog.position.x
+        switch event.keyCode {
+        case 123: targetX -= step      // left
+        case 124: targetX += step      // right
+        default: return                // no up/down — the dog stays on the ground
+        }
+        moveDog(dog, to: CGPoint(x: targetX, y: worldGroundY))
     }
     #else
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

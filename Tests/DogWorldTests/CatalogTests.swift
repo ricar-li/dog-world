@@ -38,4 +38,16 @@ final class CatalogTests: XCTestCase {
         XCTAssertGreaterThan(corgi.body.bodyLength, 1.1, "corgi body must be long")
         XCTAssertEqual(corgi.body.tailType, .stub)
     }
+
+    func testTeddySilhouetteIsClassicCurlyPoodle() {
+        let teddy = Breed.named("toy-poodle")!
+        XCTAssertEqual(teddy.name, "灰泰迪")
+        XCTAssertEqual(teddy.body.furStyle, .curly)
+        XCTAssertEqual(teddy.body.tailType, .pompom)
+        XCTAssertEqual(teddy.body.earType, .floppy)
+        XCTAssertEqual(teddy.body.markings, .none)
+        XCTAssertLessThan(teddy.body.headSize, 1.05, "classic teddy head is proportional")
+        XCTAssertGreaterThan(teddy.body.snoutLength, 0.6, "classic teddy has a visible muzzle")
+        XCTAssertLessThan(teddy.body.bodyBulk, 0.95, "classic teddy is lightly built")
+    }
 }

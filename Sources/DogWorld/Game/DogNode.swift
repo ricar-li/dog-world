@@ -42,6 +42,17 @@ final class DogNode: SKNode {
     private func assemble() {
         let legY = painter.legLen
         let bodyCenterY = legY + painter.bodyHt * 0.45
+
+        // Soft contact shadow under the paws — grounds the dog in the scene.
+        let shadowW = painter.bodyLen * 0.85
+        let shadow = SKShapeNode(ellipseOf: CGSize(width: shadowW, height: 14))
+        shadow.fillColor = SKColor(white: 0, alpha: 0.18)
+        shadow.strokeColor = .clear
+        shadow.position = CGPoint(x: 0, y: 4)
+        shadow.zPosition = 0
+        shadow.name = "groundShadow"
+        addChild(shadow)
+
         let bodyTex = painter.bodyTexture()
         body.texture = bodyTex
         body.size = painter.bodySize
@@ -91,10 +102,17 @@ final class DogNode: SKNode {
         tail.texture = painter.tailTexture()
         tail.size = painter.tailSizePts
         let curled = breed.body.tailType == .curl
-        tail.anchorPoint = curled ? CGPoint(x: 0.5, y: 0.0) : CGPoint(x: 0.85, y: 0.1)
+        let pompom = breed.body.tailType == .pompom
+        if curled {
+            tail.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+        } else if pompom {
+            tail.anchorPoint = CGPoint(x: 0.7, y: 0.05)
+        } else {
+            tail.anchorPoint = CGPoint(x: 0.85, y: 0.1)
+        }
         tail.position = CGPoint(
-            x: -halfLen + (curled ? 10 : -4),
-            y: bodyCenterY + painter.bodyHt * (curled ? 0.22 : 0.1))
+            x: -halfLen + (curled ? 10 : pompom ? -2 : -4),
+            y: bodyCenterY + painter.bodyHt * (curled ? 0.22 : pompom ? 0.08 : 0.1))
         tail.zPosition = curled ? 7 : 3
         addChild(tail)
 
@@ -118,9 +136,13 @@ final class DogNode: SKNode {
         let domeX = (painter.headR + 6) - painter.headSize.width * 0.5
         let domeY = painter.headR * 0.78
         if floppy {
-            farEar.position = CGPoint(x: domeX - painter.headR * 0.5, y: domeY + painter.headR * 0.05)
+            farEar.position = CGPoint(
+                x: domeX - painter.headR * 0.5,
+                y: domeY + painter.headR * 0.05)
             farEar.zRerotate(0.32)
-            nearEar.position = CGPoint(x: domeX + painter.headR * 0.42, y: domeY)
+            nearEar.position = CGPoint(
+                x: domeX + painter.headR * 0.42,
+                y: domeY)
             nearEar.zRerotate(-0.3)
         } else {
             farEar.position = CGPoint(x: domeX - painter.headR * 0.3, y: domeY)
@@ -182,52 +204,82 @@ final class DogNode: SKNode {
 
     func setBubbleHelmet(_ on: Bool) { bubble.isHidden = !on }
 
+    /// Keep the whole dog standing upright. Never leave residual zRotation
+    /// (no cartwheels / 360° flips) or uneven x/y scale.
+    func standUpright() {
+        removeAction(forKey: "spin")
+        removeAction(forKey: "play")
+        zRotation = 0
+        let mag = max(abs(xScale), abs(yScale), 0.01)
+        xScale = facingRight ? mag : -mag
+        yScale = mag
+    }
+
+    /// Set overall size while preserving left/right facing (SKAction.scale(to:)
+    /// always writes a positive xScale, so call this after growth/age anims).
+    func setScaleMagnitude(_ magnitude: CGFloat) {
+        let mag = max(magnitude, 0.01)
+        xScale = facingRight ? mag : -mag
+        yScale = mag
+    }
+
     func face(right: Bool) {
-        guard right != facingRight else { return }
-        facingRight = right
-        xScale = right ? abs(xScale) : -abs(xScale)
+        if right != facingRight {
+            facingRight = right
+        }
+        // Always re-apply scale so a leftover yScale squish can't stretch the dog.
+        standUpright()
     }
 
     // MARK: - Animations
 
     func idle() {
         walking = false
+        standUpright()
         legs.forEach { $0.removeAction(forKey: "gait"); $0.zRotation = 0 }
         // Gentle breathing + tail sway + ear twitch loop.
         body.removeAllActions()
+        // Reset body local scale/position so bounce leftover doesn't stack.
+        body.setScale(1)
         let breathe = SKAction.sequence([
-            .scaleY(to: 1.015, duration: 0.9), .scaleY(to: 1.0, duration: 0.9)])
+            .scaleY(to: 1.012, duration: 0.95), .scaleY(to: 1.0, duration: 0.95)])
         body.run(.repeatForever(breathe), withKey: "idle")
         wagTail(times: 0)  // slow idle sway
         let twitch = SKAction.sequence([
             .wait(forDuration: 2.2),
-            .rotate(toAngle: 0.18, duration: 0.12), .rotate(toAngle: 0.08, duration: 0.12)])
+            .rotate(toAngle: 0.14, duration: 0.12), .rotate(toAngle: 0.06, duration: 0.12)])
         nearEar.run(.repeatForever(twitch), withKey: "twitch")
         bobHead(speed: 1)
     }
 
     func walk() {
+        standUpright()
         guard !walking else { return }
         walking = true
         nearEar.removeAction(forKey: "twitch")
         body.removeAction(forKey: "idle")
+        body.setScale(1)
         bobHead(speed: 1.8)
-        let period = 0.42
+        // Realistic trot: modest stride angle (big angles looked like flips).
+        // Diagonal gait: near-front + far-rear together.
+        let period = 0.38
+        let amp: CGFloat = 0.28
         for (i, leg) in legs.enumerated() {
             leg.removeAction(forKey: "gait")
-            // Diagonal pairs move together; offset phase by index.
-            let forward = (i % 2 == 0)
+            leg.zRotation = 0
+            // legs: 0 far-front, 1 far-rear, 2 near-front, 3 near-rear
+            let diagonalA = (i == 0 || i == 3)
             let swing = SKAction.sequence([
-                .rotate(toAngle: forward ? 0.5 : -0.5, duration: period / 2),
-                .rotate(toAngle: forward ? -0.5 : 0.5, duration: period / 2),
+                .rotate(toAngle: diagonalA ? amp : -amp, duration: period / 2),
+                .rotate(toAngle: diagonalA ? -amp : amp, duration: period / 2),
             ])
             swing.timingMode = .easeInEaseOut
             leg.run(.repeatForever(swing), withKey: "gait")
         }
-        // Slight body bounce.
+        // Slight body bounce only (never rotate the whole dog).
         let bounce = SKAction.sequence([
-            .moveBy(x: 0, y: 4, duration: period / 2),
-            .moveBy(x: 0, y: -4, duration: period / 2)])
+            .moveBy(x: 0, y: 2.5, duration: period / 2),
+            .moveBy(x: 0, y: -2.5, duration: period / 2)])
         bounce.timingMode = .easeInEaseOut
         body.run(.repeatForever(bounce), withKey: "bounce")
         wagTail(times: 3)
@@ -236,27 +288,61 @@ final class DogNode: SKNode {
     func stopWalking() {
         walking = false
         body.removeAction(forKey: "bounce")
-        body.run(.moveTo(y: body.position.y, duration: 0.1))
+        // Snap body back to its assembled rest Y (bounce uses relative moves).
+        let restY = painter.legLen + painter.bodyHt * 0.45
+        body.run(.moveTo(y: restY, duration: 0.08))
         idle()
+    }
+
+    /// Happy in-place play: hops + tail wag only. **Never** rotates the whole
+    /// dog (no 360° cartwheels / flip-flops).
+    func happyPlay(completion: (() -> Void)? = nil) {
+        standUpright()
+        wagTail(times: 5)
+        let hop = SKAction.sequence([
+            .moveBy(x: 0, y: 16, duration: 0.12),
+            .moveBy(x: 0, y: -16, duration: 0.12),
+            .moveBy(x: 0, y: 10, duration: 0.10),
+            .moveBy(x: 0, y: -10, duration: 0.10),
+            .run { [weak self] in
+                self?.standUpright()
+                completion?()
+            },
+        ])
+        run(hop, withKey: "play")
+    }
+
+    /// Legacy name — same as `happyPlay` (no spinning).
+    func happySpin(completion: (() -> Void)? = nil) {
+        happyPlay(completion: completion)
     }
 
     func wagTail(times: Int) {
         tail.removeAction(forKey: "wag")
-        let amp: CGFloat = times > 0 ? 0.5 : 0.18
-        let dur = times > 0 ? 0.18 : 0.8
+        let amp: CGFloat = times > 0 ? 0.42 : 0.16
+        let dur = times > 0 ? 0.16 : 0.8
         let wag = SKAction.sequence([
-            .rotate(toAngle: amp, duration: dur), .rotate(toAngle: -amp * 0.6, duration: dur)])
+            .rotate(toAngle: amp, duration: dur),
+            .rotate(toAngle: -amp * 0.55, duration: dur),
+        ])
         wag.timingMode = .easeInEaseOut
         tail.run(.repeatForever(wag), withKey: "wag")
     }
 
-    /// A burst of happy fast wags then back to ambient.
+    /// Happy bark pose: fast wag + head bob — never whole-body spin or flip.
     func celebrate() {
+        standUpright()
         wagTail(times: 5)
-        let pop = SKAction.sequence([
-            .scale(to: 1.12, duration: 0.12), .scale(to: 1.0, duration: 0.16)])
-        head.run(pop)
-        run(.sequence([.wait(forDuration: 1.4), .run { [weak self] in
+        head.removeAction(forKey: "celebrate")
+        let bob = SKAction.sequence([
+            .moveBy(x: 0, y: 6, duration: 0.1),
+            .moveBy(x: 0, y: -6, duration: 0.12),
+            .moveBy(x: 0, y: 4, duration: 0.08),
+            .moveBy(x: 0, y: -4, duration: 0.1),
+        ])
+        head.run(bob, withKey: "celebrate")
+        run(.sequence([.wait(forDuration: 1.2), .run { [weak self] in
+            self?.standUpright()
             self?.wagTail(times: self?.walking == true ? 3 : 0)
         }]))
     }
@@ -268,6 +354,36 @@ final class DogNode: SKNode {
             .moveBy(x: 0, y: -12, duration: 0.12),
             .moveBy(x: 0, y: 12, duration: 0.14)]))
         wagTail(times: 4)
+    }
+
+    /// Puppy huddles low behind mom when something scary appears.
+    func cower() {
+        stopWalking()
+        standUpright()
+        removeAction(forKey: "cower")
+        // Only the head dips — never squash whole-node scale (would skew face).
+        let duck = SKAction.sequence([
+            .run { [weak self] in
+                self?.head.run(.sequence([
+                    .moveBy(x: 0, y: -8, duration: 0.1),
+                    .moveBy(x: 0, y: 8, duration: 0.12),
+                ]))
+            },
+            .wait(forDuration: 0.4),
+        ])
+        run(.repeat(duck, count: 4), withKey: "cower")
+        wagTail(times: 0)
+    }
+
+    /// Mom's protective bark-and-brace pose (no whole-body tilt).
+    func protectStance() {
+        stopWalking()
+        standUpright()
+        wagTail(times: 0)
+        head.run(.sequence([
+            .moveBy(x: 6, y: 0, duration: 0.1),
+            .moveBy(x: -6, y: 0, duration: 0.12),
+        ]), withKey: "protect")
     }
 
     private func bobHead(speed: Double) {

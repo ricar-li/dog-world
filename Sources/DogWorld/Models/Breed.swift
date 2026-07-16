@@ -108,19 +108,17 @@ struct Breed: Identifiable, Hashable, Sendable {
     }
 
     static let all: [Breed] = [
-        // Modeled on the owner's dog (IMG_9715): silver-gray teddy-cut toy
-        // poodle — pale silver round face, darker gray curly ears, near-black
-        // round eyes, big black button nose, short fluffy muzzle.
+        // Classic gray toy poodle (curly coat + pompom tail) — pre-photo silhouette.
         Breed(
-            id: "toy-poodle", name: "灰泰迪", scale: 0.8,
+            id: "toy-poodle", name: "灰泰迪", scale: 0.78,
             body: BodySpec(
-                legLength: 0.88, legThickness: 0.85, bodyLength: 0.88, bodyBulk: 0.95,
-                neckLength: 0.95, headSize: 1.1, snoutLength: 0.55, earSize: 1.05,
-                earType: .floppy, tailType: .pompom, furStyle: .curly, markings: .creamPoints),
+                legLength: 0.9, legThickness: 0.8, bodyLength: 0.88, bodyBulk: 0.85,
+                neckLength: 1.0, headSize: 0.95, snoutLength: 0.7, earSize: 0.9,
+                earType: .floppy, tailType: .pompom, furStyle: .curly, markings: .none),
             palette: CoatPalette(
-                base: CoatColor(hex: 0x9C9C9E), light: CoatColor(hex: 0xC9C9CC),
-                dark: CoatColor(hex: 0x6F6F74), accent: CoatColor(hex: 0x9C9C9E),
-                eye: CoatColor(hex: 0x1F1A16), nose: CoatColor(hex: 0x1C1A1A))),
+                base: CoatColor(hex: 0x8D8782), light: CoatColor(hex: 0xA9A39D),
+                dark: CoatColor(hex: 0x6B6560), accent: CoatColor(hex: 0x8D8782),
+                eye: CoatColor(hex: 0x3B2A1E), nose: CoatColor(hex: 0x2E2A28))),
         Breed(
             id: "shiba", name: "柴犬", scale: 0.92,
             body: BodySpec(

@@ -20,8 +20,12 @@ A native, kid-friendly (ages 5–7) dog-world game for **macOS 27** and
   🏠 build a dog house (hammer it up anywhere; tap it later and the dog naps
   inside with 💤 while the puppies romp out front — one house per location).
   Tools that don't fit a place are dimmed (no axe indoors, etc.).
-- **Puppies**: a HUD button births one puppy per press, up to 12; the
-  litter trails the player dog and survives relaunch.
+- **Puppies grow up & mom ages**: a HUD button births one puppy per press,
+  up to 12. After ~40s of play (or tap **长大**), a puppy grows into an
+  adult who still **follows mom**. Grown dogs help **build extra dog houses**
+  — capacity is 1 (hero) + adults (max 6 per location). After ~70s of play
+  (or tap **妈妈变老**), the hero mom becomes an elder and **shrinks a little**,
+  with the grown litter still trailing her. Tap a house to nap.
 - **Ambient pack**: the 9 unselected breeds roam and play in the background,
   drawn a little smaller than your dog.
 - No failure states, no timers; everything auto-saves.

@@ -1,8 +1,9 @@
 import SpriteKit
 
 /// Spawns and animates the background pack: every breed the player did
-/// NOT pick wanders, naps, spins, and chases on its own, drawn a bit
+/// NOT pick wanders, naps, hops, and chases on its own, drawn a bit
 /// smaller than the hero dog so the player's choice stays the star.
+/// Never does full-body 360° spins (those looked like cartwheels).
 @MainActor
 final class AmbientDogController {
     private weak var worldLayer: SKNode?
@@ -34,6 +35,7 @@ final class AmbientDogController {
             let dog = DogNode(breed: breed)
             dog.hideName()
             dog.setScale(ambientScale * breed.scale)
+            dog.standUpright()
             dog.setBubbleHelmet(false)
             // Spread across the field, a little depth via y + alpha.
             let fx = (CGFloat(i) + 0.5) / CGFloat(breeds.count)
@@ -52,6 +54,8 @@ final class AmbientDogController {
     func relocate(groundY: CGFloat, width: CGFloat) {
         for (i, dog) in dogs.enumerated() {
             dog.removeAllActions()
+            dog.standUpright()
+            dog.stopWalking()
             let fx = (CGFloat(i) + 0.5) / CGFloat(dogs.count)
             dog.position = CGPoint(x: (fx - 0.5) * width * 0.94, y: groundY - CGFloat((i * 53) % 130))
             startWandering(dog, groundY: groundY, width: width, phase: Double(i) * 0.3)
@@ -68,6 +72,7 @@ final class AmbientDogController {
     }
 
     private func doRandomActivity(_ dog: DogNode, groundY: CGFloat, width: CGFloat) {
+        dog.standUpright()
         let choice = Int.random(in: 0..<5)
         let cooldown = SKAction.wait(forDuration: Double.random(in: 0.4...1.6))
         let again = SKAction.run { [weak self, weak dog] in
@@ -76,39 +81,64 @@ final class AmbientDogController {
         }
         switch choice {
         case 0, 1:
-            // Stroll somewhere on the field — but give the hero dog space so
-            // the screen around the player never gets crowded.
+            // Stroll mostly horizontally so side-profile art never looks like
+            // crab-walking / sliding diagonally ("歪着走").
             var tx = CGFloat.random(in: -width * 0.46...width * 0.46)
-            if let px = scene?.playerX, abs(tx - px) < 280 {
-                tx = px + (tx >= px ? 280 : -280) + CGFloat.random(in: 0...200) * (tx >= px ? 1 : -1)
+            // Stay well clear of mom + puppies (extra wide while she's protecting).
+            let keepOut: CGFloat = (scene?.isProtecting == true) ? 420 : 300
+            if let px = scene?.playerX, abs(tx - px) < keepOut {
+                tx = px + (tx >= px ? keepOut : -keepOut)
+                    + CGFloat.random(in: 0...200) * (tx >= px ? 1 : -1)
             }
-            let ty = groundY - CGFloat.random(in: 0...130)
+            // Keep y on a narrow band near the dog's current depth lane.
+            let ty = min(max(dog.position.y + CGFloat.random(in: -18...18),
+                             groundY - 130), groundY)
             dog.face(right: tx >= dog.position.x)
             dog.walk()
-            let dist = hypot(tx - dog.position.x, ty - dog.position.y)
+            let dist = max(abs(tx - dog.position.x), 1)
+            let walk = SKAction.moveTo(x: tx, duration: TimeInterval(dist / 150))
+            walk.timingMode = .easeInEaseOut
+            // Tiny depth drift is applied as a separate short ease so the body
+            // stays upright facing left/right the whole time.
+            let driftY = SKAction.moveTo(y: ty, duration: TimeInterval(dist / 150))
+            driftY.timingMode = .easeInEaseOut
             dog.run(.sequence([
-                .move(to: CGPoint(x: tx, y: ty), duration: TimeInterval(dist / 150)),
-                .run { dog.stopWalking() }, cooldown, again]))
+                .group([walk, driftY]),
+                .run { dog.stopWalking(); dog.standUpright() },
+                cooldown, again]))
         case 2:
-            // Spin in a happy circle.
-            dog.wagTail(times: 4)
-            dog.run(.sequence([.rotate(byAngle: .pi * 2, duration: 0.8), cooldown, again]))
+            // Happy play: hops + wag only — never a 360° body flip.
+            dog.happyPlay {
+                dog.run(.sequence([cooldown, again]))
+            }
         case 3:
-            // Quick playful hop.
+            // Quick playful hop — vertical only, no body rotation.
+            dog.standUpright()
+            dog.wagTail(times: 3)
             dog.run(.sequence([
-                .moveBy(x: 0, y: 26, duration: 0.18), .moveBy(x: 0, y: -26, duration: 0.18),
-                .moveBy(x: 0, y: 18, duration: 0.14), .moveBy(x: 0, y: -18, duration: 0.14),
+                .moveBy(x: 0, y: 22, duration: 0.16), .moveBy(x: 0, y: -22, duration: 0.16),
+                .moveBy(x: 0, y: 14, duration: 0.12), .moveBy(x: 0, y: -14, duration: 0.12),
+                .run { dog.standUpright() },
                 cooldown, again]))
         default:
-            // Brief nap (lie back, breathe).
+            // Brief nap: stand still, breathe — never squash or rotate the dog.
+            dog.standUpright()
             dog.run(.sequence([
-                .scaleY(to: dog.yScale * 0.92, duration: 0.3),
-                .wait(forDuration: Double.random(in: 1...2.5)),
-                .scaleY(to: dog.yScale, duration: 0.3), cooldown, again]))
+                .wait(forDuration: Double.random(in: 1.2...2.8)),
+                .run { dog.standUpright() },
+                cooldown, again]))
         }
     }
 
     func update(_ currentTime: TimeInterval) {
-        // Reserved for future flocking; activities are self-scheduling.
+        // Periodically re-assert upright pose if anything left residual tilt.
+        if currentTime >= nextTwitch {
+            nextTwitch = currentTime + 2.5
+            for dog in dogs where dog.action(forKey: "play") == nil {
+                if abs(dog.zRotation) > 0.01 || abs(abs(dog.xScale) - dog.yScale) > 0.01 {
+                    dog.standUpright()
+                }
+            }
+        }
     }
 }

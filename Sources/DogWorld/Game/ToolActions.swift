@@ -14,19 +14,37 @@ final class ToolActions {
 
     private var groundY: CGFloat { scene.worldGroundY }
 
+    /// Removes temporary props tagged `toolProp` (axes, food, slimes…).
+    /// Called by the scene on interrupt so nothing sticks around.
+    func cancelAllProps() {
+        worldLayer.enumerateChildNodes(withName: "//toolProp") { node, _ in
+            node.removeAllActions()
+            node.removeFromParent()
+        }
+    }
+
+    private func tag(_ node: SKNode) {
+        if node.name == nil || node.name?.isEmpty == true {
+            node.name = "toolProp"
+        }
+    }
+
     // MARK: - Dispatch (non-frisbee tools)
 
     func perform(
         _ tool: Tool, dog: DogNode, near target: CGPoint,
-        location: Location, reward: @escaping (Int) -> Void
+        location: Location, reward: @escaping (Int) -> Void,
+        onDone: (() -> Void)? = nil
     ) {
         switch tool {
-        case .axe: break   // axe is routed through chop(dog:tree:) by the scene
-        case .pickaxe: mine(dog: dog, at: target, reward: reward)
-        case .sword: fight(dog: dog, at: target)
-        case .potty: potty(dog: dog, at: target)
-        case .frisbee: break    // handled by throwFrisbee
-        case .house: break      // routed through buildHouse(dog:at:) by the scene
+        case .axe: onDone?()   // axe is routed through chop(dog:tree:) by the scene
+        case .pickaxe: mine(dog: dog, at: target, reward: reward, onDone: onDone)
+        case .sword: fight(dog: dog, at: target, onDone: onDone)
+        case .potty: potty(dog: dog, at: target, onDone: onDone)
+        case .frisbee: onDone?()    // handled by throwFrisbee
+        case .plantTree: onDone?()  // routed through plantSapling by the scene
+        case .feed: onDone?()       // routed through feed by the scene
+        case .house: onDone?()      // routed through buildHouse(dog:at:) by the scene
         }
     }
 
@@ -43,12 +61,14 @@ final class ToolActions {
     // MARK: - Axe → chop a tree
 
     /// Chops a standing tree from the scenery; `onFelled` lets the scene
-    /// schedule a regrow at the same spot.
-    func chop(dog: DogNode, tree: SKNode, onFelled: @escaping (CGPoint) -> Void) {
+    /// schedule a regrow at the same spot. `onDone` fires after the log fetch.
+    func chop(dog: DogNode, tree: SKNode, onFelled: @escaping (CGPoint) -> Void,
+              onDone: (() -> Void)? = nil) {
         let treeX = tree.position.x
         runTo(dog, x: treeX - 70) {
             dog.face(right: true)
             let axe = SKLabelNode(text: "🪓"); axe.fontSize = 34
+            axe.name = "toolProp"
             axe.position = CGPoint(x: dog.position.x + 30, y: dog.position.y + 50)
             axe.zPosition = 60
             self.worldLayer.addChild(axe)
@@ -65,7 +85,7 @@ final class ToolActions {
             chops = SKAction.repeat(chops, count: 3)
             axe.run(.sequence([chops, .run {
                 axe.removeFromParent()
-                self.fellTree(tree, dropLogAt: treeX, dog: dog)
+                self.fellTree(tree, dropLogAt: treeX, dog: dog, onDone: onDone)
                 onFelled(CGPoint(x: treeX, y: self.groundY))
             }]))
         }
@@ -91,6 +111,7 @@ final class ToolActions {
     private func dropLeaves(from tree: SKNode) {
         for _ in 0..<3 {
             let leaf = SKLabelNode(text: "🍃"); leaf.fontSize = 20
+            leaf.name = "toolProp"
             leaf.position = CGPoint(x: tree.position.x + CGFloat.random(in: -30...30),
                                     y: tree.position.y + 110)
             leaf.zPosition = 55
@@ -102,11 +123,13 @@ final class ToolActions {
         }
     }
 
-    private func fellTree(_ tree: SKNode, dropLogAt x: CGFloat, dog: DogNode) {
+    private func fellTree(_ tree: SKNode, dropLogAt x: CGFloat, dog: DogNode,
+                          onDone: (() -> Void)? = nil) {
         tree.run(.sequence([
             .rotate(toAngle: -1.3, duration: 0.5),
             .fadeOut(withDuration: 0.3), .removeFromParent()]))
         let log = SKLabelNode(text: "🪵"); log.fontSize = 30
+        log.name = "toolProp"
         log.position = CGPoint(x: x, y: groundY + 10); log.zPosition = 55
         worldLayer.addChild(log)
         // Dog fetches the log proudly.
@@ -114,7 +137,8 @@ final class ToolActions {
             dog.celebrate()
             SoundFactory.shared.play(.bark)
             log.run(.sequence([.move(to: CGPoint(x: dog.position.x, y: dog.position.y + 30), duration: 0.3),
-                               .wait(forDuration: 1), .fadeOut(withDuration: 0.4), .removeFromParent()]))
+                               .wait(forDuration: 1), .fadeOut(withDuration: 0.4), .removeFromParent(),
+                               .run { onDone?() }]))
         }
     }
 
@@ -122,11 +146,14 @@ final class ToolActions {
 
     /// The dog trots over, hammers for a bit, and a dog house grows out of
     /// the ground. `onBuilt` hands the finished house to the scene.
-    func buildHouse(dog: DogNode, at target: CGPoint, onBuilt: @escaping (SKNode) -> Void) {
+    func buildHouse(dog: DogNode, at target: CGPoint,
+                    onBuilt: @escaping (SKNode) -> Void,
+                    onDone: (() -> Void)? = nil) {
         let houseX = target.x
         runTo(dog, x: houseX - 95) {
             dog.face(right: true)
             let hammer = SKLabelNode(text: "🔨"); hammer.fontSize = 34
+            hammer.name = "toolProp"
             hammer.position = CGPoint(x: dog.position.x + 32, y: dog.position.y + 50)
             hammer.zPosition = 60
             self.worldLayer.addChild(hammer)
@@ -151,6 +178,7 @@ final class ToolActions {
                                      .scale(to: 1, duration: 0.12)]))
                 dog.celebrate()
                 onBuilt(house)
+                onDone?()
             }]))
         }
     }
@@ -200,6 +228,7 @@ final class ToolActions {
     private func puffDust(at pos: CGPoint) {
         for _ in 0..<2 {
             let puff = SKLabelNode(text: "💨"); puff.fontSize = 18
+            puff.name = "toolProp"
             puff.position = CGPoint(x: pos.x + .random(in: -50...50),
                                     y: pos.y + .random(in: -20...20))
             puff.zPosition = 58
@@ -213,9 +242,11 @@ final class ToolActions {
 
     // MARK: - Pickaxe → mine gems
 
-    private func mine(dog: DogNode, at target: CGPoint, reward: @escaping (Int) -> Void) {
+    private func mine(dog: DogNode, at target: CGPoint, reward: @escaping (Int) -> Void,
+                      onDone: (() -> Void)? = nil) {
         let rockX = target.x
         let rock = SKShapeNode(ellipseOf: CGSize(width: 70, height: 50))
+        rock.name = "toolProp"
         rock.fillColor = SKColor(white: 0.55, alpha: 1); rock.strokeColor = SKColor(white: 0.35, alpha: 1)
         rock.lineWidth = 3
         rock.position = CGPoint(x: rockX, y: groundY + 6); rock.zPosition = 45
@@ -224,6 +255,7 @@ final class ToolActions {
         runTo(dog, x: rockX - 60) {
             dog.face(right: true)
             let pick = SKLabelNode(text: "⛏️"); pick.fontSize = 32
+            pick.name = "toolProp"
             pick.position = CGPoint(x: dog.position.x + 28, y: dog.position.y + 46); pick.zPosition = 60
             self.worldLayer.addChild(pick)
             var swing = SKAction.sequence([
@@ -241,6 +273,7 @@ final class ToolActions {
                 rock.run(.sequence([.fadeOut(withDuration: 0.4), .removeFromParent()]))
                 dog.celebrate()
                 reward(count)
+                onDone?()
             }]))
         }
     }
@@ -249,6 +282,7 @@ final class ToolActions {
         let gems = ["💎", "💚", "💙", "❤️", "🟡"]
         for i in 0..<count {
             let gem = SKLabelNode(text: gems[i % gems.count]); gem.fontSize = 24
+            gem.name = "toolProp"
             gem.position = pos; gem.zPosition = 70
             worldLayer.addChild(gem)
             let dx = CGFloat(i - count / 2) * 26
@@ -261,19 +295,26 @@ final class ToolActions {
         }
     }
 
-    // MARK: - Sword → bonk a slime
+    // MARK: - Sword → bonk a slime (mom protects puppies)
 
-    private func fight(dog: DogNode, at target: CGPoint) {
+    private func fight(dog: DogNode, at target: CGPoint, onDone: (() -> Void)? = nil) {
         let slimeX = target.x
         let slime = makeSlime(at: CGPoint(x: slimeX, y: groundY + 4))
+        slime.name = "toolProp"
         worldLayer.addChild(slime)
+
+        // Mom immediately shields the litter — babies hide behind her, not
+        // near the slime or ambient pack dogs.
+        scene.beginMomProtection(dangerX: slimeX)
 
         runTo(dog, x: slimeX - 64) {
             dog.face(right: true)
+            dog.protectStance()
             let sword = SKLabelNode(text: "⚔️"); sword.fontSize = 32
+            sword.name = "toolProp"
             sword.position = CGPoint(x: dog.position.x + 30, y: dog.position.y + 44); sword.zPosition = 60
             self.worldLayer.addChild(sword)
-            // Dash + bonk.
+            // Dash + bonk while puppies stay safe behind mom.
             dog.run(.sequence([
                 .moveBy(x: 30, y: 0, duration: 0.15),
                 .run {
@@ -285,14 +326,19 @@ final class ToolActions {
                 .wait(forDuration: 0.2),
                 .run {
                     sword.removeFromParent()
-                    // Slime turns to stars and flees.
+                    // Slime turns to stars and flees (scared of protective mom).
                     slime.run(.sequence([
                         .group([.moveBy(x: 120, y: 60, duration: 0.6), .fadeOut(withDuration: 0.6)]),
                         .removeFromParent()]))
                     dog.celebrate()
+                    SoundFactory.shared.play(.bark)
                 },
                 .moveBy(x: -30, y: 0, duration: 0.2),
-                .run { dog.stopWalking() }]))
+                .run {
+                    dog.stopWalking()
+                    self.scene.endMomProtection()
+                    onDone?()
+                }]))
         }
     }
 
@@ -318,6 +364,7 @@ final class ToolActions {
     private func poofStars(at pos: CGPoint) {
         for i in 0..<5 {
             let star = SKLabelNode(text: "⭐️"); star.fontSize = 18
+            star.name = "toolProp"
             star.position = pos; star.zPosition = 71
             worldLayer.addChild(star)
             let a = CGFloat(i) / 5 * .pi * 2
@@ -330,20 +377,26 @@ final class ToolActions {
 
     // MARK: - Potty
 
-    private func potty(dog: DogNode, at target: CGPoint) {
+    private func potty(dog: DogNode, at target: CGPoint, onDone: (() -> Void)? = nil) {
         let spotX = target.x
         let hydrant = SKLabelNode(text: "🚰"); hydrant.fontSize = 30
+        hydrant.name = "toolProp"
         hydrant.position = CGPoint(x: spotX, y: groundY + 16); hydrant.zPosition = 45
         worldLayer.addChild(hydrant)
 
         runTo(dog, x: spotX - 44) {
             dog.face(right: true)
-            // Shy circle then a flower grows.
+            // A little squat (no spinning/tilting) then a flower grows.
+            // Use magnitude so a mid-anim interrupt can't leave uneven x/y scale.
+            let base = max(abs(dog.xScale), abs(dog.yScale), 0.01)
             dog.run(.sequence([
-                .rotate(toAngle: 0.3, duration: 0.3), .rotate(toAngle: -0.3, duration: 0.3),
-                .rotate(toAngle: 0, duration: 0.2),
+                .run { dog.setScaleMagnitude(base * 0.9) },
+                .wait(forDuration: 0.3),
+                .run { dog.setScaleMagnitude(base) },
+                .wait(forDuration: 0.2),
                 .run {
                     let bubble = SKLabelNode(text: "💧"); bubble.fontSize = 18
+                    bubble.name = "toolProp"
                     bubble.position = CGPoint(x: dog.position.x + 20, y: dog.position.y + 10)
                     bubble.zPosition = 60
                     self.worldLayer.addChild(bubble)
@@ -352,68 +405,188 @@ final class ToolActions {
                 .wait(forDuration: 0.6),
                 .run {
                     let flower = SKLabelNode(text: "🌸"); flower.fontSize = 10
+                    flower.name = "toolProp"
                     flower.position = CGPoint(x: spotX, y: self.groundY + 4); flower.zPosition = 55
                     self.worldLayer.addChild(flower)
                     SoundFactory.shared.play(.sparkle)
                     flower.run(.scale(to: 2.4, duration: 0.5))
                     hydrant.run(.sequence([.wait(forDuration: 1), .fadeOut(withDuration: 0.4), .removeFromParent()]))
+                    dog.setScaleMagnitude(base)
                     dog.celebrate()
-                }]))
+                    onDone?()
+                }]), withKey: "move")
         }
     }
 
     // MARK: - Frisbee → throw & fetch
 
-    func throwFrisbee(dog: DogNode, to target: CGPoint, groundY: CGFloat) {
+    /// `thrower` (the hero dog) tosses the frisbee; `fetcher` (a puppy when
+    /// the litter exists, otherwise the hero) sprints after it and carries
+    /// it back to `homeX`. The fetcher's run is keyed "fetch" so the puppy
+    /// follow-logic leaves it alone until it's done.
+    func throwFrisbee(thrower: DogNode, fetcher: DogNode, to target: CGPoint,
+                      groundY: CGFloat, homeX: CGFloat,
+                      onDone: (() -> Void)? = nil) {
         let frisbee = SKShapeNode(ellipseOf: CGSize(width: 30, height: 12))
+        frisbee.name = "carriedProp"
         frisbee.fillColor = SKColor(red: 0.95, green: 0.4, blue: 0.5, alpha: 1)
         frisbee.strokeColor = .white
         frisbee.lineWidth = 2
-        frisbee.position = CGPoint(x: dog.position.x, y: dog.position.y + 40)
+        frisbee.position = CGPoint(x: thrower.position.x, y: thrower.position.y + 40)
         frisbee.zPosition = 60
         worldLayer.addChild(frisbee)
-        // Safety net: a frisbee never lingers even if the dog is interrupted.
+        // Safety net: a frisbee never lingers even if a dog is interrupted.
         frisbee.run(.sequence([
-            .wait(forDuration: 12), .fadeOut(withDuration: 0.3), .removeFromParent()]))
+            .wait(forDuration: 14), .fadeOut(withDuration: 0.3), .removeFromParent()]))
 
-        let throwOrigin = dog.position.x
         let landing = CGPoint(x: target.x, y: groundY + 14)
-        dog.face(right: landing.x >= dog.position.x)
+        thrower.face(right: landing.x >= thrower.position.x)
+        thrower.celebrate()    // the hero gives it a happy toss
         SoundFactory.shared.play(.whoosh)
 
-        let peak = CGPoint(x: (dog.position.x + landing.x) / 2,
-                           y: max(dog.position.y, landing.y) + 130)
+        let peak = CGPoint(x: (thrower.position.x + landing.x) / 2,
+                           y: max(thrower.position.y, landing.y) + 130)
         let arc = CGMutablePath()
         arc.move(to: frisbee.position)
         arc.addQuadCurve(to: landing, control: peak)
         let fly = SKAction.follow(arc, asOffset: false, orientToPath: false, duration: 0.7)
         frisbee.run(.group([fly, .repeatForever(.rotate(byAngle: .pi * 2, duration: 0.25))])) {
-            // Sprint to the frisbee, pick it up in the mouth, trot back.
-            dog.face(right: landing.x >= dog.position.x)
-            dog.walk()
-            let dist = abs(landing.x - dog.position.x)
-            dog.run(.sequence([
-                .move(to: CGPoint(x: landing.x - 26, y: groundY), duration: TimeInterval(max(dist, 1) / 320)),
+            // The puppy (or hero) sprints to the frisbee, grabs it, trots back.
+            fetcher.removeAction(forKey: "fetch")
+            fetcher.face(right: landing.x >= fetcher.position.x)
+            fetcher.walk()
+            let dist = abs(landing.x - fetcher.position.x)
+            fetcher.run(.sequence([
+                .move(to: CGPoint(x: landing.x - 26, y: groundY), duration: TimeInterval(max(dist, 1) / 340)),
                 .run {
-                    // Into the mouth: ride along as a child of the dog.
+                    // Into the mouth: ride along as a child of the fetcher.
                     frisbee.removeAllActions()
                     frisbee.removeFromParent()
-                    frisbee.position = CGPoint(x: 52, y: 42)
+                    frisbee.position = CGPoint(x: 42, y: 34)
                     frisbee.zRotation = 0.35
-                    dog.addChild(frisbee)
+                    fetcher.addChild(frisbee)
                     SoundFactory.shared.play(.pop)
                 },
-                .run { dog.face(right: throwOrigin >= dog.position.x) },
-                .move(to: CGPoint(x: throwOrigin, y: groundY),
-                      duration: TimeInterval(abs(throwOrigin - landing.x) / 260)),
+                .run { fetcher.face(right: homeX >= fetcher.position.x) },
+                .move(to: CGPoint(x: homeX, y: groundY),
+                      duration: TimeInterval(abs(homeX - landing.x) / 280)),
                 .run {
-                    dog.stopWalking()
-                    dog.celebrate()
+                    fetcher.stopWalking()
+                    fetcher.celebrate()
                     SoundFactory.shared.play(.bark)
                     frisbee.run(.sequence([
                         .wait(forDuration: 0.6), .fadeOut(withDuration: 0.5), .removeFromParent()]))
+                    onDone?()
+                }]), withKey: "fetch")
+        }
+    }
+
+    // MARK: - Plant a tree
+
+    /// The dog trots over, digs a little, and a sapling springs up into a
+    /// full tree. `onPlanted` hands the spot to the scene so the new tree
+    /// joins the chopable set.
+    func plantSapling(dog: DogNode, at target: CGPoint,
+                      onPlanted: @escaping (CGPoint) -> Void,
+                      onDone: (() -> Void)? = nil) {
+        let x = target.x
+        runTo(dog, x: x - 56) {
+            dog.face(right: true)
+            let seed = SKLabelNode(text: "🌱"); seed.fontSize = 26
+            seed.name = "toolProp"
+            seed.position = CGPoint(x: x, y: self.groundY + 8); seed.zPosition = 46
+            seed.setScale(0.01)
+            self.worldLayer.addChild(seed)
+            seed.run(.scale(to: 1, duration: 0.2))
+            let base = max(abs(dog.xScale), abs(dog.yScale), 0.01)
+            dog.run(.sequence([
+                // little digging squats (uniform scale so facing never shears)
+                .run { dog.setScaleMagnitude(base * 0.9) },
+                .wait(forDuration: 0.18),
+                .run { dog.setScaleMagnitude(base) },
+                .wait(forDuration: 0.18),
+                .run { dog.setScaleMagnitude(base * 0.9) },
+                .wait(forDuration: 0.18),
+                .run { dog.setScaleMagnitude(base) },
+                .run { SoundFactory.shared.play(.thunk)
+                       self.puffDust(at: CGPoint(x: x, y: self.groundY + 10)) },
+                .wait(forDuration: 0.4),
+                .run {
+                    seed.run(.sequence([.scale(to: 1.5, duration: 0.18),
+                                        .fadeOut(withDuration: 0.25), .removeFromParent()]))
+                    SoundFactory.shared.play(.sparkle)
+                    dog.setScaleMagnitude(base)
+                    dog.celebrate()
+                    onPlanted(CGPoint(x: x, y: self.groundY))
+                    onDone?()
                 }]), withKey: "move")
         }
+    }
+
+    // MARK: - Feed → scatter food, dogs eat
+
+    /// Scatters a handful of food on the ground; the hero dog trots in and
+    /// gobbles it up, and up to two puppies come over to share. Puppy runs
+    /// are keyed "fetch" so the follow-logic leaves them be while they eat.
+    func feed(dog: DogNode, helpers: [DogNode], at target: CGPoint,
+              onDone: (() -> Void)? = nil) {
+        let x = target.x
+        let foods = ["🍖", "🦴", "🍗", "🥩", "🍖"]
+        var bits: [SKLabelNode] = []
+        for i in 0..<foods.count {
+            let bit = SKLabelNode(text: foods[i]); bit.fontSize = 22
+            bit.name = "toolProp"
+            bit.position = CGPoint(x: x + CGFloat(i - 2) * 26 + .random(in: -6...6),
+                                   y: groundY + 8)
+            bit.zPosition = 47
+            bit.setScale(0.01)
+            worldLayer.addChild(bit)
+            bit.run(.scale(to: 1, duration: 0.2))
+            bits.append(bit)
+        }
+        SoundFactory.shared.play(.pop)
+
+        runTo(dog, x: x - 36) {
+            dog.face(right: true)
+            self.consume(bits: bits, eater: dog, interval: 0.4, onDone: onDone)
+        }
+        // One or two helpers wander over to nibble alongside.
+        for (i, pup) in helpers.prefix(2).enumerated() {
+            let px = x + (i == 0 ? 54 : -54)
+            pup.removeAction(forKey: "fetch")
+            pup.face(right: px >= pup.position.x)
+            pup.walk()
+            pup.run(.sequence([
+                .move(to: CGPoint(x: px, y: self.groundY), duration: 0.6),
+                .run { pup.stopWalking() },
+                .run { pup.nibble() },
+                .wait(forDuration: 0.5), .run { pup.nibble() },
+                .wait(forDuration: 0.5), .run { pup.nibble() }]), withKey: "fetch")
+        }
+    }
+
+    /// Eats the nearest remaining food bit, then schedules the next bite
+    /// until the plate is clear.
+    private func consume(bits: [SKLabelNode], eater: DogNode, interval: TimeInterval,
+                         onDone: (() -> Void)? = nil) {
+        let alive = bits.filter { $0.parent != nil }
+        guard let bit = alive.min(by: {
+            abs($0.position.x - eater.position.x) < abs($1.position.x - eater.position.x)
+        }) else {
+            eater.celebrate(); SoundFactory.shared.play(.happy)
+            onDone?()
+            return
+        }
+        eater.face(right: bit.position.x >= eater.position.x)
+        eater.run(.sequence([
+            .run {
+                eater.nibble()
+                SoundFactory.shared.play(.pop)
+                bit.run(.sequence([.scale(to: 0.01, duration: 0.18), .removeFromParent()]))
+            },
+            .wait(forDuration: interval),
+            .run { [weak self] in self?.consume(bits: bits, eater: eater, interval: interval, onDone: onDone) }])
+        )
     }
 
 }
