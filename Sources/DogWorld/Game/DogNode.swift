@@ -213,6 +213,13 @@ final class DogNode: SKNode {
         let mag = max(abs(xScale), abs(yScale), 0.01)
         xScale = facingRight ? mag : -mag
         yScale = mag
+        keepNameReadable()
+    }
+
+    /// The whole dog flips via a negative xScale when facing left; flip the
+    /// name tag back so the text never reads mirrored.
+    private func keepNameReadable() {
+        nameLabel.xScale = facingRight ? 1 : -1
     }
 
     /// Set overall size while preserving left/right facing (SKAction.scale(to:)
@@ -221,6 +228,7 @@ final class DogNode: SKNode {
         let mag = max(magnitude, 0.01)
         xScale = facingRight ? mag : -mag
         yScale = mag
+        keepNameReadable()
     }
 
     func face(right: Bool) {
@@ -354,6 +362,53 @@ final class DogNode: SKNode {
             .moveBy(x: 0, y: -12, duration: 0.12),
             .moveBy(x: 0, y: 12, duration: 0.14)]))
         wagTail(times: 4)
+    }
+
+    // MARK: - Mouth (bones, flowers, crops)
+
+    /// Puts `item` in the dog's mouth. It rides on the head so it bobs and
+    /// flips with the dog. Replaces anything already held.
+    func carryInMouth(_ item: SKNode) {
+        dropFromMouth()
+        item.removeFromParent()
+        item.name = "mouthItem"
+        let w = painter.headSize.width, h = painter.headSize.height
+        item.position = CGPoint(x: w * 0.5 - 14, y: -h * 0.22)
+        item.zPosition = 4
+        head.addChild(item)
+        nibble()
+    }
+
+    var mouthItem: SKNode? { head.childNode(withName: "mouthItem") }
+
+    /// Parent-space y just above the name tag — floating texts start here
+    /// so they never sit on top of the dog's name.
+    var aboveNameY: CGFloat {
+        position.y + (nameLabel.position.y + nameLabel.fontSize + 14) * abs(yScale)
+    }
+
+    func dropFromMouth() {
+        head.childNode(withName: "mouthItem")?.removeFromParent()
+    }
+
+    /// Front paws scrape the ground fast while the head dips — repeats
+    /// `times` and lasts ~0.3 s each. Body never tilts.
+    func digPaws(times: Int) {
+        stopWalking()
+        let front = [legs[0], legs[2]]
+        for (i, leg) in front.enumerated() {
+            leg.removeAction(forKey: "dig")
+            let scrape = SKAction.sequence([
+                .rotate(toAngle: i == 0 ? -0.7 : 0.5, duration: 0.07),
+                .rotate(toAngle: i == 0 ? 0.5 : -0.7, duration: 0.08),
+            ])
+            leg.run(.sequence([.repeat(scrape, count: times * 2),
+                               .rotate(toAngle: 0, duration: 0.06)]), withKey: "dig")
+        }
+        let dip = SKAction.sequence([.moveBy(x: 0, y: -8, duration: 0.15),
+                                     .moveBy(x: 0, y: 8, duration: 0.15)])
+        head.run(.repeat(dip, count: times), withKey: "dig")
+        wagTail(times: times)
     }
 
     /// Puppy huddles low behind mom when something scary appears.

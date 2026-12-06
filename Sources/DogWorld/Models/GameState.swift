@@ -29,6 +29,9 @@ final class GameState {
     var dogName: String = ""
     var outfitID: String?
     private(set) var gems: Int = 0
+    /// Flowers picked so far; every `flowersPerBouquet` makes a bouquet.
+    private(set) var flowersPicked: Int = 0
+    static let flowersPerBouquet = 5
     private(set) var totalPlaySeconds: TimeInterval = 0
     /// Accumulated play-seconds toward mom becoming an elder.
     private(set) var heroAgeSeconds: TimeInterval = 0
@@ -104,6 +107,7 @@ final class GameState {
         dogName = ""
         outfitID = nil
         gems = 0
+        flowersPicked = 0
         totalPlaySeconds = 0
         heroAgeSeconds = 0
         isMomElder = false
@@ -116,6 +120,14 @@ final class GameState {
     func setOutfit(_ outfit: Outfit?) {
         outfitID = outfit?.id
         save()
+    }
+
+    /// Counts one picked flower. Returns true when it completes a bouquet.
+    @discardableResult
+    func pickFlower() -> Bool {
+        flowersPicked += 1
+        save()
+        return flowersPicked % Self.flowersPerBouquet == 0
     }
 
     func addGems(_ count: Int) {
@@ -200,6 +212,7 @@ final class GameState {
         var dogName: String
         var outfitID: String?
         var gems: Int
+        var flowersPicked: Int?
         var totalPlaySeconds: TimeInterval
         var heroAgeSeconds: TimeInterval?
         var isMomElder: Bool?
@@ -217,6 +230,7 @@ final class GameState {
         dogName = snap.dogName
         outfitID = snap.outfitID
         gems = snap.gems
+        flowersPicked = snap.flowersPicked ?? 0
         totalPlaySeconds = snap.totalPlaySeconds
         heroAgeSeconds = snap.heroAgeSeconds ?? 0
         isMomElder = snap.isMomElder ?? false
@@ -235,6 +249,7 @@ final class GameState {
     func save() {
         let snap = Snapshot(
             breedID: breedID, dogName: dogName, outfitID: outfitID, gems: gems,
+            flowersPicked: flowersPicked,
             totalPlaySeconds: totalPlaySeconds,
             heroAgeSeconds: heroAgeSeconds,
             isMomElder: isMomElder,

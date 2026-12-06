@@ -38,6 +38,20 @@ xcodebuild -project DogWorld.xcodeproj -scheme "Dog World" \
 - [x] 静音接 `SoundFactory.shared.isMuted`  
 - [x] 首次 coach（`dogworld.hasSeenCoach`）  
 
+## v2 花园更新（2026-12-06，在原版基础上增量改）
+
+- 地图 4 屏 → **8 屏**；右半边场景是左半边的镜像（`sceneryMirror`），密度不变；可砍的树 7 → 13 棵
+- **立体**：远山+云（视差 0.8）、近山（0.55）、前景草丛/贝壳/海草（-0.25，盖在狗前面）；树和狗窝加地面阴影
+- **新工具（工具栏左边一组，带「新」角标）**：`GardenController.swift`
+  - 种地：开菜地(最多5块)→种子→🌱→🌿→成熟作物(每阶段7s，点它浇水直接长一阶)→收菜 +2💎；不选工具直接点熟菜/发光土包也能收
+  - 挖洞：随机挖出 土豆/金币/宝石/旧骨头，或蚯蚓/螃蟹/小虾跑掉；靠近土包就是把骨头挖回来
+  - 埋骨头：叼着骨头去挖坑埋好留 🐾 土包，25s 后发光=宝藏，挖出 +6💎
+  - 摘花：草地/村庄/沙滩各 30 朵野花，叼在嘴里，每朵 +1💎，5 朵一束花 +5💎（`flowersPicked` 存档，老存档兼容）
+- 狗嘴叼东西：`DogNode.carryInMouth` / `digPaws`；名字牌朝左时不再镜像
+- 音效：新增 dig/chomp/grow/harvest/treasure/water/click；HUD 右上 🔊 开关，`dogworld.muted` 记住
+- UX：选工具时底部出一句提示（5s 后自动取消，原来 3s）；飘字在名字上方并自动叠开；顶部横幅下移不挡按钮；老玩家首次进入弹一次「新玩法」
+- bundle id 改为 `com.ricar.DogWorld`（小写那个已无法用免费账号注册）；iPad 旧存档备份在 docs/ipad-save-backup/
+
 ## 续作
 
 1. 房子/种树 **跨地点持久化**  

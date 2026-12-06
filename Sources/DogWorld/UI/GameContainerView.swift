@@ -171,7 +171,8 @@ private struct ToastBanner: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .overlay(Capsule().stroke(tint, lineWidth: 3))
                 .shadow(radius: 8)
-                .padding(.top, 60)
+                // Clear of the top HUD bar so banners never cover buttons.
+                .padding(.top, 130)
             Spacer()
         }
         .transition(.move(edge: .top).combined(with: .opacity))

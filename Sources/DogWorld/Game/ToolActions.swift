@@ -45,6 +45,7 @@ final class ToolActions {
         case .plantTree: onDone?()  // routed through plantSapling by the scene
         case .feed: onDone?()       // routed through feed by the scene
         case .house: onDone?()      // routed through buildHouse(dog:at:) by the scene
+        case .farm, .dig, .buryBone, .pickFlower: onDone?()  // GardenController
         }
     }
 
@@ -94,6 +95,7 @@ final class ToolActions {
     static func makeTree(at pos: CGPoint) -> SKNode {
         let n = SKNode(); n.position = pos
         n.zPosition = 45
+        n.addChild(groundShadow(width: 120))
         let trunk = SKShapeNode(rect: CGRect(x: -10, y: 0, width: 20, height: 90), cornerRadius: 4)
         trunk.fillColor = SKColor(red: 0.55, green: 0.38, blue: 0.22, alpha: 1); trunk.strokeColor = .clear
         n.addChild(trunk)
@@ -106,6 +108,16 @@ final class ToolActions {
         n.setScale(0.01)
         n.run(.scale(to: 1, duration: 0.3))
         return n
+    }
+
+    /// Soft oval shadow so trees and houses sit on the ground (depth).
+    static func groundShadow(width: CGFloat) -> SKNode {
+        let shadow = SKShapeNode(ellipseOf: CGSize(width: width, height: 18))
+        shadow.fillColor = SKColor(white: 0, alpha: 0.16)
+        shadow.strokeColor = .clear
+        shadow.position = CGPoint(x: 0, y: 2)
+        shadow.zPosition = -1
+        return shadow
     }
 
     private func dropLeaves(from tree: SKNode) {
@@ -188,6 +200,7 @@ final class ToolActions {
     static func makeDogHouse(at pos: CGPoint) -> SKNode {
         let n = SKNode(); n.position = pos
         n.zPosition = 44
+        n.addChild(groundShadow(width: 210))
 
         let body = SKShapeNode(rect: CGRect(x: -80, y: 0, width: 160, height: 105), cornerRadius: 6)
         body.fillColor = SKColor(red: 0.93, green: 0.84, blue: 0.66, alpha: 1)

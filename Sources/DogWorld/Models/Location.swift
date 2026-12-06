@@ -48,4 +48,18 @@ enum Location: String, CaseIterable, Identifiable, Codable, Sendable {
         case .home: false
         }
     }
+
+    /// Soft soil for vegetable plots.
+    var hasFarmland: Bool { self == .meadow || self == .village }
+
+    /// Anywhere but the wooden floor at home can be dug.
+    var hasDiggableGround: Bool { self != .home }
+
+    /// Wild flowers to pick grow on land outdoors.
+    var hasWildFlowers: Bool {
+        switch self {
+        case .meadow, .village, .beach: true
+        case .home, .underseaTemple: false
+        }
+    }
 }

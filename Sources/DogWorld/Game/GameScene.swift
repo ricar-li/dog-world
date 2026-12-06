@@ -32,8 +32,11 @@ private final class CompanionSlot {
 @MainActor
 final class GameScene: SKScene {
     static let designSize = CGSize(width: 1200, height: 750)
-    /// The world is 4 screens wide; a camera follows the player dog.
-    static let worldSize = CGSize(width: designSize.width * 4, height: designSize.height)
+    /// The world is 8 screens wide (v2 doubled it); a camera follows the dog.
+    static let worldSize = CGSize(width: designSize.width * 8, height: designSize.height)
+    /// Scenery is painted per half-world; the right half is a mirrored copy
+    /// so the doubled map keeps the same density of props.
+    private static let sceneryHalf = CGSize(width: worldSize.width / 2, height: designSize.height)
 
     /// Scene-local scale multipliers on the breed base scale.
     private static let puppyScale: CGFloat = 0.42
@@ -44,7 +47,16 @@ final class GameScene: SKScene {
     weak var gameDelegate: GameSceneDelegate?
     private let state: GameState
 
-    private lazy var scenery = SceneryBuilder(size: Self.worldSize)
+    private lazy var scenery = SceneryBuilder(size: Self.sceneryHalf)
+    private lazy var sceneryMirror = SceneryBuilder(size: Self.sceneryHalf)
+    private lazy var garden = GardenController(scene: self, state: state)
+    /// Parallax depth: far ridge + clouds, a nearer ridge, and foreground grass.
+    private let farLayer = SKNode()
+    private let midLayer = SKNode()
+    private let foreLayer = SKNode()
+    private static let farFactor: CGFloat = 0.8
+    private static let midFactor: CGFloat = 0.55
+    private static let foreFactor: CGFloat = -0.25
     private var playerDog: DogNode?
     private var companions: [CompanionSlot] = []
     private let ambient = AmbientDogController()
@@ -110,14 +122,36 @@ final class GameScene: SKScene {
         applyPortraitZoom(viewSize: view.bounds.size)
 
         scenery.build(location: state.location, night: state.isNight)
-        // Scenery is authored in bottom-left design space (0…1200 × 0…750);
+        sceneryMirror.build(location: state.location, night: state.isNight)
+        // Scenery is authored in bottom-left design space (0…half × 0…750);
         // shift it to match the scene's centered anchor, same as toWorld().
+        // Left half as painted; right half mirrored so the seam is seamless.
         scenery.node.position = CGPoint(x: -Self.worldSize.width / 2,
                                         y: -Self.designSize.height / 2)
+        sceneryMirror.node.position = CGPoint(x: Self.worldSize.width / 2,
+                                              y: -Self.designSize.height / 2)
+        sceneryMirror.node.xScale = -1
         worldLayer.addChild(scenery.node)
+        worldLayer.addChild(sceneryMirror.node)
+
+        // Sky is at -200 (scenery root -100 + sky -100); hills/props from -175.
+        farLayer.zPosition = -190
+        midLayer.zPosition = -180
+        foreLayer.zPosition = 90
+        worldLayer.addChild(farLayer)
+        worldLayer.addChild(midLayer)
+        worldLayer.addChild(foreLayer)
+        buildDepthLayers()
 
         worldLayer.addChild(treeLayer)
         plantTrees()
+
+        garden.gemsChanged = { [weak self] in
+            guard let self else { return }
+            self.gameDelegate?.gemsDidChange(to: self.state.gems)
+        }
+        worldLayer.addChild(garden.layer)
+        garden.reset(for: state.location)
 
         spawnPlayerDog()
         ambient.populate(in: worldLayer, scene: self, excluding: state.breed?.id)
@@ -127,6 +161,7 @@ final class GameScene: SKScene {
             spawnCompanion(record: rec, index: i, animated: false)
         }
     }
+
 
     // MARK: - Dogs
 
@@ -238,7 +273,7 @@ final class GameScene: SKScene {
         label.fontName = "Arial Rounded MT Bold"
         label.fontSize = 22
         label.fontColor = SKColor(red: 0.95, green: 0.45, blue: 0.2, alpha: 1)
-        label.position = CGPoint(x: dog.position.x, y: dog.position.y + 90)
+        label.position = CGPoint(x: dog.position.x, y: dog.aboveNameY)
         label.zPosition = 120
         worldLayer.addChild(label)
         label.run(.sequence([
@@ -274,7 +309,7 @@ final class GameScene: SKScene {
         label.fontName = "Arial Rounded MT Bold"
         label.fontSize = 22
         label.fontColor = SKColor(red: 0.55, green: 0.4, blue: 0.75, alpha: 1)
-        label.position = CGPoint(x: mom.position.x, y: mom.position.y + 100)
+        label.position = CGPoint(x: mom.position.x, y: mom.aboveNameY)
         label.zPosition = 120
         worldLayer.addChild(label)
         label.run(.sequence([
@@ -312,6 +347,7 @@ final class GameScene: SKScene {
                 node.removeFromParent()
             }
             dog.childNode(withName: "momShield")?.removeFromParent()
+            dog.dropFromMouth()
             dog.alpha = 1
             dog.position.y = groundY
             dog.standUpright()
@@ -366,7 +402,10 @@ final class GameScene: SKScene {
         state.location = location
         state.save()
         scenery.build(location: location, night: state.isNight)
+        sceneryMirror.build(location: location, night: state.isNight)
+        buildDepthLayers()
         plantTrees()
+        garden.reset(for: location)
         clearHouses()
         playerDog?.setBubbleHelmet(location.isUnderwater)
         companions.forEach { $0.node.setBubbleHelmet(location.isUnderwater) }
@@ -377,7 +416,44 @@ final class GameScene: SKScene {
         state.isNight = night
         state.save()
         scenery.setNight(night, location: state.location)
+        sceneryMirror.setNight(night, location: state.location)
+        applyDepthNight(night, animated: true)
         dayNightClock = 0
+    }
+
+    /// Rebuilds the parallax ridges, clouds and foreground for the location.
+    private func buildDepthLayers() {
+        for layer in [farLayer, midLayer, foreLayer] { layer.removeAllChildren() }
+        let w = Self.worldSize.width
+        let loc = state.location
+        // Each layer only needs to cover what the camera can reach at its speed.
+        if let far = SceneryBuilder.ridge(for: loc, groundY: worldGroundY,
+                                          span: w * (1 - Self.farFactor) + 3000, far: true) {
+            farLayer.addChild(far)
+        }
+        if loc != .home && loc != .underseaTemple {
+            let clouds = SceneryBuilder.clouds(groundY: worldGroundY, span: w * (1 - Self.farFactor) + 3000)
+            clouds.name = "clouds"
+            farLayer.addChild(clouds)
+        }
+        if let mid = SceneryBuilder.ridge(for: loc, groundY: worldGroundY,
+                                          span: w * (1 - Self.midFactor) + 3000, far: false) {
+            midLayer.addChild(mid)
+        }
+        if let fore = SceneryBuilder.foreground(for: loc, bottomY: -Self.designSize.height / 2 + 14,
+                                                span: w * (1 - Self.foreFactor) + 3000) {
+            foreLayer.addChild(fore)
+        }
+        applyDepthNight(state.isNight, animated: false)
+    }
+
+    private func applyDepthNight(_ night: Bool, animated: Bool) {
+        let dur = animated ? 0.6 : 0
+        for layer in [farLayer, midLayer] {
+            layer.run(.fadeAlpha(to: night ? 0.45 : 1, duration: dur))
+        }
+        foreLayer.run(.fadeAlpha(to: night ? 0.7 : 1, duration: dur))
+        farLayer.childNode(withName: "clouds")?.run(.fadeAlpha(to: night ? 0 : 1, duration: dur))
     }
 
     // MARK: - Tools
@@ -395,7 +471,8 @@ final class GameScene: SKScene {
         standingTrees = []
         guard state.location.hasTrees else { return }
         let half = Self.worldSize.width / 2
-        for fraction: CGFloat in [-0.82, -0.55, -0.3, 0.18, 0.45, 0.7, 0.88] {
+        for fraction: CGFloat in [-0.9, -0.76, -0.62, -0.47, -0.3, -0.16, 0.12, 0.26,
+                                  0.4, 0.55, 0.68, 0.8, 0.92] {
             let x = half * fraction + .random(in: -40...40)
             plantTree(at: CGPoint(x: x, y: worldGroundY))
         }
@@ -719,7 +796,7 @@ final class GameScene: SKScene {
         label.fontName = "Arial Rounded MT Bold"
         label.fontSize = 20
         label.fontColor = SKColor(red: 0.2, green: 0.45, blue: 0.9, alpha: 1)
-        label.position = CGPoint(x: mom.position.x, y: mom.position.y + 110)
+        label.position = CGPoint(x: mom.position.x, y: mom.aboveNameY)
         label.zPosition = 130
         worldLayer.addChild(label)
         label.run(.sequence([
@@ -825,6 +902,16 @@ final class GameScene: SKScene {
                 }
             } else if tool == .house {
                 buildHouse(near: target, dog: dog)
+            } else if tool.isGardenTool {
+                // Garden scripts walk + dig, so allow a longer busy window.
+                beginBusy(timeout: 12)
+                let done: () -> Void = { [weak self] in self?.endBusy() }
+                switch tool {
+                case .farm: garden.farm(dog: dog, at: target.x, onDone: done)
+                case .dig: garden.dig(dog: dog, at: target.x, onDone: done)
+                case .buryBone: garden.buryBone(dog: dog, at: target.x, onDone: done)
+                default: garden.pickFlower(dog: dog, near: target.x, onDone: done)
+                }
             } else if tool == .sword {
                 // Mom fights the slime while shielding her puppies.
                 tools?.perform(tool, dog: dog, near: target, location: state.location,
@@ -845,6 +932,13 @@ final class GameScene: SKScene {
             selectedTool = nil
             return
         }
+
+        // Empty paws on a ripe crop / sparkling treasure mound → go get it.
+        beginBusy(timeout: 12)
+        if garden.collect(dog: dog, at: target.x, onDone: { [weak self] in self?.endBusy() }) {
+            return
+        }
+        endBusy()
 
         // Tapping the dog house with empty paws → go in for a nap.
         if tapHitsHouse(target) {
@@ -1033,6 +1127,10 @@ final class GameScene: SKScene {
             let targetX = min(max(dog.position.x, -limit), limit)
             cam.position.x += (targetX - cam.position.x) * 0.08
         }
+        // Parallax: far layers lag behind the camera, the foreground runs ahead.
+        farLayer.position.x = cam.position.x * Self.farFactor
+        midLayer.position.x = cam.position.x * Self.midFactor
+        foreLayer.position.x = cam.position.x * Self.foreFactor
     }
 
     // MARK: - Platform input

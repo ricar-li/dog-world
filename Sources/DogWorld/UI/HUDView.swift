@@ -21,8 +21,12 @@ struct HUDView: View {
     /// clear a freshly-selected tool early, and always call `onTool(nil)` too.
     @State private var disarmTask: Task<Void, Never>?
     @State private var showMenu = false
-    @State private var isMuted = SoundFactory.shared.isMuted
+    @AppStorage("dogworld.muted") private var isMuted = false
     @AppStorage("dogworld.hasSeenCoach") private var hasSeenCoach = false
+    /// One-time intro to the v2 garden tools for kids who already played.
+    @AppStorage("dogworld.hasSeenGardenCoach") private var hasSeenGardenCoach = false
+    /// "新" badges on garden tools until the first one is used.
+    @AppStorage("dogworld.hasTriedGarden") private var hasTriedGarden = false
 
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -38,14 +42,22 @@ struct HUDView: View {
                 VStack(spacing: 0) {
                     topBar
                     Spacer(minLength: 0)
+                    if let tool = activeTool {
+                        toolHint(tool)
+                            .padding(.bottom, 8)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                     bottomBar
                 }
+                .animation(.spring(duration: 0.25), value: activeTool)
                 .padding(.horizontal, compact ? 8 : 14)
                 .padding(.top, max(geo.safeAreaInsets.top, 4) + (compact ? 4 : 8))
                 .padding(.bottom, max(geo.safeAreaInsets.bottom, 4) + (compact ? 4 : 8))
 
                 if !hasSeenCoach {
                     coachOverlay
+                } else if !hasSeenGardenCoach {
+                    gardenCoachOverlay
                 }
             }
         }
@@ -98,13 +110,34 @@ struct HUDView: View {
     }
 
     private var gemCounter: some View {
-        Label("\(bridge.gems)", systemImage: "diamond.fill")
-            .font(.system(size: compact ? 15 : 22, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
-            .padding(.horizontal, compact ? 10 : 16)
+        HStack(spacing: compact ? 4 : 8) {
+            Label("\(bridge.gems)", systemImage: "diamond.fill")
+                .padding(.horizontal, compact ? 10 : 16)
+                .padding(.vertical, compact ? 8 : 10)
+                .background(Color.cyan.gradient, in: Capsule())
+            if state.flowersPicked > 0 {
+                // Flowers toward the next bouquet (every 5 → 💐 +5 gems).
+                Text("🌸\(state.flowersPicked % GameState.flowersPerBouquet)/\(GameState.flowersPerBouquet)")
+                    .padding(.horizontal, compact ? 8 : 14)
+                    .padding(.vertical, compact ? 8 : 10)
+                    .background(Color.pink.gradient, in: Capsule())
+            }
+        }
+        .font(.system(size: compact ? 15 : 22, weight: .heavy, design: .rounded))
+        .foregroundStyle(.white)
+        .shadow(radius: 3)
+        .contentTransition(.numericText())
+        .animation(.spring(duration: 0.3), value: bridge.gems)
+    }
+
+    private func toolHint(_ tool: Tool) -> some View {
+        Text("👆 " + tool.hint)
+            .font(.system(size: compact ? 15 : 20, weight: .bold, design: .rounded))
+            .padding(.horizontal, compact ? 14 : 20)
             .padding(.vertical, compact ? 8 : 10)
-            .background(Color.cyan.gradient, in: Capsule())
-            .shadow(radius: 3)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.orange, lineWidth: 2))
+            .allowsHitTesting(false)
     }
 
     /// Day/night + family play actions stay on the HUD; meta lives in 菜单.
@@ -135,9 +168,14 @@ struct HUDView: View {
                 .disabled(!state.canAgeMom)
                 .opacity(state.canAgeMom ? 1 : 0.4)
             RoundIconButton(
+                symbol: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                label: isMuted ? "声音关" : "声音开",
+                isOn: !isMuted, tint: .teal, compact: compact, action: toggleSound)
+            RoundIconButton(
                 symbol: "ellipsis.circle.fill",
                 label: "菜单",
                 isOn: false, tint: .blue, compact: compact) {
+                SoundFactory.shared.play(.click)
                 showMenu = true
             }
         }
@@ -145,13 +183,19 @@ struct HUDView: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 16 : 22))
     }
 
+    private func toggleSound() {
+        isMuted.toggle()
+        SoundFactory.shared.isMuted = isMuted
+        SoundFactory.shared.play(.click)   // audible only when turning on
+    }
+
     /// e.g. "小狗 2·大1" so kids see babies vs grown house-builders.
     private func litterLabel(compact: Bool) -> String {
         let total = "\(state.puppyCount)/\(GameState.maxPuppies)"
         if state.adultCompanionCount > 0 {
-            return (compact ? "" : "狗窝队 ") + "\(state.babyCompanionCount)幼\(state.adultCompanionCount)大"
+            return "\(state.babyCompanionCount)幼\(state.adultCompanionCount)大"
         }
-        return (compact ? "小狗 " : "生小狗 ") + total
+        return "小狗 " + total
     }
 
     // MARK: - Menu sheet (meta actions)
@@ -181,8 +225,7 @@ struct HUDView: View {
                 }
 
                 Button {
-                    isMuted.toggle()
-                    SoundFactory.shared.isMuted = isMuted
+                    toggleSound()
                 } label: {
                     Label(isMuted ? "取消静音" : "静音",
                           systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
@@ -229,12 +272,15 @@ struct HUDView: View {
                     coachStep("2️⃣", "选工具")
                     coachStep("3️⃣", "盖房子")
                     coachStep("4️⃣", "生小狗")
+                    coachStep("5️⃣", "种地、挖洞、埋骨头、摘花")
                 }
                 .padding(20)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
 
                 Button {
                     hasSeenCoach = true
+                    // New players already met the garden tools here.
+                    hasSeenGardenCoach = true
                 } label: {
                     Text("知道啦")
                         .font(.system(size: 22, weight: .heavy, design: .rounded))
@@ -242,6 +288,43 @@ struct HUDView: View {
                         .frame(minWidth: 160, minHeight: 48)
                         .padding(.horizontal, 28)
                         .background(Color.pink.gradient, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+            .padding(24)
+        }
+        .transition(.opacity)
+    }
+
+    private var gardenCoachOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+            VStack(spacing: 18) {
+                Text("🎉 新玩法")
+                    .font(.system(size: compact ? 26 : 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 12) {
+                    coachStep("🥕", "种地：开菜地、浇水、收菜")
+                    coachStep("🕳️", "挖洞：挖出宝贝和小虫子")
+                    coachStep("🦴", "埋骨头：等它发光再挖出来")
+                    coachStep("🌷", "摘花：摘 5 朵变一束花")
+                    coachStep("🗺️", "地图变大啦，走远点看看")
+                }
+                .padding(20)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+
+                Button {
+                    SoundFactory.shared.play(.happy)
+                    hasSeenGardenCoach = true
+                } label: {
+                    Text("去玩！")
+                        .font(.system(size: 22, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 160, minHeight: 48)
+                        .padding(.horizontal, 28)
+                        .background(Color.green.gradient, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
@@ -263,22 +346,37 @@ struct HUDView: View {
 
     // MARK: - Bottom
 
+    /// Garden tools, a divider, then the classic tools. Scrolls sideways
+    /// when 12 buttons don't fit (iPhone, iPad portrait).
     private var bottomBar: some View {
-        HStack(spacing: compact ? 4 : 12) {
-            ForEach(Tool.allCases) { tool in
-                let enabled = tool.isAvailable(in: state.location)
-                ToolButton(tool: tool, isActive: activeTool == tool, enabled: enabled,
-                           compact: compact, small: landscapePhone) {
-                    if activeTool == tool {
-                        armTool(nil)
-                    } else {
-                        armTool(tool)
-                    }
-                }
-            }
+        ViewThatFits(in: .horizontal) {
+            toolRow
+            ScrollView(.horizontal, showsIndicators: false) { toolRow }
+        }
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 18 : 28))
+    }
+
+    private var toolRow: some View {
+        HStack(spacing: compact ? 4 : 10) {
+            ForEach(Tool.allCases.filter(\.isGardenTool)) { toolButton($0) }
+            RoundedRectangle(cornerRadius: 2)
+                .fill(.secondary.opacity(0.4))
+                .frame(width: 3, height: compact ? 34 : 50)
+                .padding(.horizontal, compact ? 2 : 4)
+            ForEach(Tool.allCases.filter { !$0.isGardenTool }) { toolButton($0) }
         }
         .padding(compact ? 8 : 12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 18 : 28))
+    }
+
+    private func toolButton(_ tool: Tool) -> some View {
+        ToolButton(tool: tool, isActive: activeTool == tool,
+                   enabled: tool.isAvailable(in: state.location),
+                   isNew: tool.isGardenTool && !hasTriedGarden,
+                   compact: compact, small: landscapePhone) {
+            SoundFactory.shared.play(.click)
+            if tool.isGardenTool { hasTriedGarden = true }
+            armTool(activeTool == tool ? nil : tool)
+        }
     }
 
     /// Arms or clears the tool in both HUD highlight and the scene.
@@ -290,7 +388,7 @@ struct HUDView: View {
         onTool(tool)
         guard tool != nil else { return }
         disarmTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             activeTool = nil
             onTool(nil)
@@ -340,12 +438,17 @@ private struct ToolButton: View {
     let tool: Tool
     let isActive: Bool
     let enabled: Bool
+    var isNew: Bool = false
     var compact: Bool = false
     var small: Bool = false
     let action: () -> Void
 
     private var emoji: String {
         switch tool {
+        case .farm: "🥕"
+        case .dig: "🕳️"
+        case .buryBone: "🦴"
+        case .pickFlower: "🌷"
         case .axe: "🪓"
         case .sword: "⚔️"
         case .pickaxe: "⛏️"
@@ -387,6 +490,16 @@ private struct ToolButton: View {
                         in: RoundedRectangle(cornerRadius: corner))
             .overlay(RoundedRectangle(cornerRadius: corner)
                 .stroke(isActive ? Color.orange : Color.white, lineWidth: compact ? 2.5 : 3))
+            .overlay(alignment: .topTrailing) {
+                if isNew && enabled {
+                    Text("新")
+                        .font(.system(size: compact ? 9 : 12, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Color.red, in: Capsule())
+                        .offset(x: 6, y: -6)
+                }
+            }
             .scaleEffect(isActive ? 1.08 : 1)
             .opacity(enabled ? 1 : 0.35)
         }

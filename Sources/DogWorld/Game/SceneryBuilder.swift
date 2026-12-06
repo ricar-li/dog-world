@@ -583,6 +583,136 @@ final class SceneryBuilder {
     }
 }
 
+// MARK: - Parallax depth layers (v2 "立体")
+
+extension SceneryBuilder {
+    /// Distant ridge line for a parallax layer, centered on x = 0 in world
+    /// coordinates. `far` ranges are paler and taller (atmospheric depth).
+    static func ridge(for location: Location, groundY: CGFloat, span: CGFloat, far: Bool) -> SKNode? {
+        let color: UInt32
+        switch (location, far) {
+        case (.home, _): return nil
+        case (.meadow, true), (.village, true): color = 0xB7D6DA
+        case (.meadow, false), (.village, false): color = 0x8EC39A
+        case (.beach, true): color = 0xA9CBE0
+        case (.beach, false): color = 0x86B5A0
+        case (.underseaTemple, true): color = 0x1D5A70
+        case (.underseaTemple, false): color = 0x174A5C
+        }
+        let n = SKNode()
+        var seed: UInt64 = far ? 41 : 97
+        func rnd() -> CGFloat {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return CGFloat(seed >> 33) / CGFloat(UInt32.max >> 1)
+        }
+        let p = CGMutablePath()
+        let base = groundY - 40
+        p.move(to: CGPoint(x: -span / 2, y: base))
+        var x = -span / 2
+        // Beach: low islands on the horizon; elsewhere rolling peaks.
+        let (minH, maxH): (CGFloat, CGFloat) = location == .beach
+            ? (far ? (200, 240) : (180, 210))
+            : (far ? (170, 240) : (110, 170))
+        while x < span / 2 {
+            let w = (far ? 520 : 420) + rnd() * 320
+            let peak = minH + rnd() * (maxH - minH)
+            p.addQuadCurve(to: CGPoint(x: x + w / 2, y: base + peak),
+                           control: CGPoint(x: x + w * 0.25, y: base + peak))
+            p.addQuadCurve(to: CGPoint(x: x + w, y: base + (location == .beach ? 90 : 40)),
+                           control: CGPoint(x: x + w * 0.75, y: base + peak))
+            x += w
+        }
+        p.addLine(to: CGPoint(x: span / 2, y: base))
+        p.closeSubpath()
+        let shape = SKShapeNode(path: p)
+        shape.fillColor = hexColor(color)
+        shape.strokeColor = .clear
+        n.addChild(shape)
+        return n
+    }
+
+    /// Slow-drifting day clouds for the far layer.
+    static func clouds(groundY: CGFloat, span: CGFloat) -> SKNode {
+        let n = SKNode()
+        var x = -span / 2
+        var i = 0
+        while x < span / 2 {
+            let c = SKNode()
+            for (dx, dy, r) in [(0.0, 0.0, 30.0), (-32.0, -8.0, 22.0), (32.0, -6.0, 24.0), (12.0, 14.0, 22.0)] {
+                let puff = SKShapeNode(circleOfRadius: r)
+                puff.fillColor = SKColor(white: 1, alpha: 0.9)
+                puff.strokeColor = .clear
+                puff.position = CGPoint(x: dx, y: dy)
+                c.addChild(puff)
+            }
+            c.position = CGPoint(x: x, y: groundY + 330 + CGFloat((i * 47) % 120))
+            c.setScale(0.8 + CGFloat(i % 3) * 0.25)
+            let drift = SKAction.sequence([.moveBy(x: 80, y: 0, duration: 14 + Double(i % 4) * 3),
+                                           .moveBy(x: -80, y: 0, duration: 14 + Double(i % 4) * 3)])
+            c.run(.repeatForever(drift))
+            n.addChild(c)
+            x += 520 + CGFloat((i * 131) % 300)
+            i += 1
+        }
+        return n
+    }
+
+    /// Foreground grass/shells/seaweed along the bottom edge, drawn over the
+    /// dogs and scrolled faster than the world so the field feels deep.
+    static func foreground(for location: Location, bottomY: CGFloat, span: CGFloat) -> SKNode? {
+        if location == .home { return nil }
+        let n = SKNode()
+        var seed: UInt64 = 5
+        func rnd() -> CGFloat {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return CGFloat(seed >> 33) / CGFloat(UInt32.max >> 1)
+        }
+        var x = -span / 2
+        while x < span / 2 {
+            switch location {
+            case .beach:
+                let pebble = SKShapeNode(ellipseOf: CGSize(width: 18 + rnd() * 26, height: 10 + rnd() * 10))
+                pebble.fillColor = SKColor(red: 0.78, green: 0.68, blue: 0.5, alpha: 1)
+                pebble.strokeColor = .clear
+                pebble.position = CGPoint(x: x, y: bottomY + rnd() * 20)
+                n.addChild(pebble)
+                if rnd() > 0.8 {
+                    let shell = SKLabelNode(text: rnd() > 0.5 ? "🐚" : "⭐️")
+                    shell.fontSize = 30
+                    shell.position = CGPoint(x: x + 30, y: bottomY + 6)
+                    n.addChild(shell)
+                }
+            default:
+                let tuft = SKShapeNode()
+                let p = CGMutablePath()
+                let h = 34 + rnd() * 40
+                for b in -2...2 {
+                    let bx = CGFloat(b) * 7
+                    p.move(to: CGPoint(x: bx - 5, y: 0))
+                    p.addQuadCurve(to: CGPoint(x: bx + CGFloat(b) * 6, y: h * (1 - abs(CGFloat(b)) * 0.18)),
+                                   control: CGPoint(x: bx, y: h * 0.5))
+                    p.addQuadCurve(to: CGPoint(x: bx + 5, y: 0), control: CGPoint(x: bx + 3, y: h * 0.4))
+                }
+                tuft.path = p
+                tuft.fillColor = location == .underseaTemple
+                    ? SKColor(red: 0.12, green: 0.42, blue: 0.32, alpha: 1)
+                    : SKColor(red: 0.22, green: 0.5, blue: 0.18, alpha: 1)
+                tuft.strokeColor = .clear
+                tuft.position = CGPoint(x: x, y: bottomY - 6)
+                if location != .underseaTemple, rnd() > 0.85 {
+                    let bloom = SKLabelNode(text: ["🌼", "🌸", "🌷"][Int(rnd() * 2.99)])
+                    bloom.fontSize = 22
+                    bloom.position = CGPoint(x: 0, y: h - 4)
+                    tuft.addChild(bloom)
+                }
+                n.addChild(tuft)
+            }
+            x += 60 + rnd() * 90
+        }
+        return n
+    }
+}
+
 // MARK: - Color helpers
 
 private func hex(_ v: UInt32) -> CGColor {

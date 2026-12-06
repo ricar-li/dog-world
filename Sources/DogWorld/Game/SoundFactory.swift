@@ -9,6 +9,8 @@ final class SoundFactory {
 
     enum Effect {
         case bark, ding, whoosh, thunk, pop, sparkle, splash, happy
+        // Garden update
+        case dig, chomp, grow, harvest, treasure, water, click
     }
 
     private let engine = AVAudioEngine()
@@ -16,7 +18,10 @@ final class SoundFactory {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
     private var buffers: [Effect: AVAudioPCMBuffer] = [:]
     private var started = false
-    var isMuted = false
+    /// Remembered across launches (HUD 🔊 switch + menu 静音 share it).
+    var isMuted = UserDefaults.standard.bool(forKey: "dogworld.muted") {
+        didSet { UserDefaults.standard.set(isMuted, forKey: "dogworld.muted") }
+    }
 
     private init() {
         engine.attach(player)
@@ -57,6 +62,14 @@ final class SoundFactory {
         buffers[.sparkle] = tone(freqs: [(1568, 0), (2093, 0.05), (2637, 0.1)], duration: 0.3, kind: .bell)
         buffers[.splash] = whoosh(noisy: true)
         buffers[.happy] = tone(freqs: [(523, 0), (659, 0.09), (784, 0.18)], duration: 0.4, kind: .horn)
+        buffers[.dig] = dig()
+        buffers[.chomp] = chomp()
+        buffers[.grow] = grow()
+        buffers[.harvest] = tone(freqs: [(523, 0), (659, 0.1), (784, 0.2), (1047, 0.32)], duration: 0.7, kind: .horn)
+        buffers[.treasure] = tone(freqs: [(784, 0), (988, 0.07), (1175, 0.14), (1568, 0.21), (2093, 0.3)],
+                                  duration: 0.8, kind: .bell)
+        buffers[.water] = water()
+        buffers[.click] = tone(freqs: [(880, 0)], duration: 0.08, kind: .soft)
     }
 
     private enum Timbre { case bell, horn, soft }
@@ -123,6 +136,50 @@ final class SoundFactory {
             let env = exp(-t * 30)
             let f = 600.0 + 1400 * t
             return Float(sin(2 * .pi * f * t) * env * 0.25)
+        }
+    }
+
+    /// Three quick scratchy paw scrapes in the dirt.
+    private func dig() -> AVAudioPCMBuffer {
+        var seed: UInt64 = 777
+        return makeBuffer(0.42) { _, t in
+            seed = seed &* 6364136223846793005 &+ 1
+            let noise = Double(Int64(bitPattern: seed)) / Double(Int64.max)
+            let local = t.truncatingRemainder(dividingBy: 0.14)
+            let env = exp(-local * 28)
+            let low = sin(2 * .pi * 90 * t)
+            return Float((noise * 0.7 + low * 0.3) * env * 0.22)
+        }
+    }
+
+    /// A soft "nom" when something goes into the mouth.
+    private func chomp() -> AVAudioPCMBuffer {
+        makeBuffer(0.16) { _, t in
+            let env = sin(.pi * min(t / 0.16, 1)) * exp(-t * 8)
+            let f = 260.0 - 500 * t
+            return Float((sin(2 * .pi * f * t) + 0.3 * sin(2 * .pi * f * 3 * t)) * env * 0.25)
+        }
+    }
+
+    /// Rising "boing" as a sprout grows a stage.
+    private func grow() -> AVAudioPCMBuffer {
+        makeBuffer(0.35) { _, t in
+            let f = 300.0 + 900 * t * t / 0.12
+            let env = exp(-t * 6)
+            return Float(sin(2 * .pi * f * t) * env * 0.18)
+        }
+    }
+
+    /// Little droplets for watering crops.
+    private func water() -> AVAudioPCMBuffer {
+        makeBuffer(0.4) { _, t in
+            var sample = 0.0
+            for (i, start) in [0.0, 0.11, 0.24].enumerated() where t >= start {
+                let lt = t - start
+                let f = 1400.0 + Double(i) * 300 - 2200 * lt
+                sample += sin(2 * .pi * f * lt) * exp(-lt * 30)
+            }
+            return Float(sample * 0.16)
         }
     }
 }

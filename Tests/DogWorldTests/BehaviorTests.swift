@@ -33,4 +33,15 @@ final class BehaviorTests: XCTestCase {
             XCTAssertTrue(Tool.potty.isAvailable(in: location))
         }
     }
+    func testGardenToolsFollowLocation() {
+        XCTAssertTrue(Tool.farm.isAvailable(in: .meadow))
+        XCTAssertFalse(Tool.farm.isAvailable(in: .beach))
+        XCTAssertFalse(Tool.dig.isAvailable(in: .home))
+        XCTAssertTrue(Tool.dig.isAvailable(in: .underseaTemple))
+        XCTAssertTrue(Tool.buryBone.isAvailable(in: .beach))
+        XCTAssertTrue(Tool.pickFlower.isAvailable(in: .village))
+        XCTAssertFalse(Tool.pickFlower.isAvailable(in: .underseaTemple))
+        XCTAssertEqual(Tool.allCases.filter(\.isGardenTool).count, 4)
+        for tool in Tool.allCases { XCTAssertFalse(tool.hint.isEmpty) }
+    }
 }

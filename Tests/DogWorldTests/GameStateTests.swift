@@ -170,4 +170,25 @@ final class GameStateTests: XCTestCase {
         let state = GameState(fileURL: tempFile)
         XCTAssertFalse(state.hasChosenDog)
     }
+    func testEveryFifthFlowerMakesABouquetAndPersists() {
+        let state = GameState(fileURL: tempFile)
+        let bouquets = (1...10).map { _ in state.pickFlower() }
+        XCTAssertEqual(bouquets, [false, false, false, false, true,
+                                  false, false, false, false, true])
+        XCTAssertEqual(GameState(fileURL: tempFile).flowersPicked, 10)
+        state.resetAll()
+        XCTAssertEqual(state.flowersPicked, 0)
+    }
+
+    func testV1SaveWithoutFlowersStillLoads() throws {
+        // The kid's real iPad save from v1.0 (no flowersPicked field).
+        let v1 = #"{"isNight":false,"heroAgeSeconds":60,"dogName":"比格","gems":0,"companions":[{"ageSeconds":40,"isAdult":true}],"location":"home","totalPlaySeconds":121,"isMomElder":false,"breedID":"beagle","puppyCount":1}"#
+        try FileManager.default.createDirectory(at: tempFile.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data(v1.utf8).write(to: tempFile)
+        let state = GameState(fileURL: tempFile)
+        XCTAssertEqual(state.dogName, "比格")
+        XCTAssertEqual(state.puppyCount, 1)
+        XCTAssertEqual(state.flowersPicked, 0)
+    }
 }
